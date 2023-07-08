@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# oas-slicer-api-enhancer.py
+# oas-api-enhancer.py
 
 from datetime import datetime, timedelta
 from dateutil.parser import parse 
