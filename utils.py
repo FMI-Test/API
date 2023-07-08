@@ -8,6 +8,7 @@ import csv
 import datetime
 import inspect
 import json
+import operator
 import os
 import platform
 import sys
@@ -479,7 +480,7 @@ def find_between(char, left='(', right=')'):
         return char
     
 def get_type(var):
-    return find_between(type(var), left="'", right="'")
+    return find_between(type(var), left="'", right="'") # type: ignore
 
 def format_aws_acc(acc):
     acc = str(acc)
@@ -652,18 +653,23 @@ class Timer:
         self.table = []
 
     def get_ts(self):
-        ts = datetime.timestamp(datetime.now())
+        ts = datetime.timestamp(datetime.now()) # type: ignore
         if not self.ts:
             self.ts = ts
         return ts
     
     def iso8601Time(self) -> str:
         '''Returns ISO 8601 Time string'''
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(timezone.utc).isoformat() # type: ignore
+
+    def localTime(self) -> str:
+        '''Returns ISO 8601 Local Time string'''
+        return datetime.now().astimezone(tz=None).isoformat() # type: ignore
 
     def set(self, char: str =''):
         ts = self.get_ts()
         utc = self.iso8601Time()
+        local = self.localTime()
         row = len(self.events)+1
         if len(self.events) == 0:
             took = total = 0 
@@ -674,13 +680,14 @@ class Timer:
             '#': row,
             'Event': char, 
             'TimeStamp': ts,
+            'Local': local,
             'UTC': utc,
             'Took': took,
             'Total': total
         })
         self.table.append( [ row, char, took, total ] )
 
-    def get(self):
+    def get_events(self):
         return self.events
 
     def get_table(self):
@@ -688,6 +695,77 @@ class Timer:
             'Header': self.header,
             'Table': self.table
         }
+
+    def _rspace(self, string, width=3):
+        return str(string) + ' '*(width-len(str(string))) if len(str(string)) < width else str(string)
+
+    def _lspace(self, string, width=3):
+        return  ' '*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+    def _ndigits(self, string, width=3):
+        return  '0'*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+    def _fmt_ts(self, ts, digits=6):
+        return float(format(ts, f'.{digits}f'))
+
+    def event_process(self, digits=3):
+        total = self._fmt_ts(self.events[-1]['Total']*1000, digits)
+
+        for i, event in enumerate(self.events):
+            event['Took'] = self._fmt_ts(event['Took']*1000, digits)
+            event['Total'] = self._fmt_ts(event['Total']*1000, digits)
+            tPercent = event['Took']/total if total > 0 else 0
+            self.events[i]['Percent'] = self._fmt_ts(tPercent*100, 2)
+
+    def print_table(self, order=None, digits=3):
+        """Times are in ms, order=asc|desc"""
+
+        # Get toal time
+        total = self._fmt_ts(self.events[-1]['Total']*1000, digits)
+
+        # Get max len of Events
+        maxEvent = 0
+        for e in self.events:
+            maxEvent = len(e['Event']) if len(e['Event']) > maxEvent else maxEvent
+        maxEvent += 2
+
+        # Get len Events Count
+        lenCount = len(str(len(self.events)))
+        lenCount += 2
+
+        # Print Header
+        print(self._lspace('#', lenCount), end=' ')
+        print(self._rspace('Event', maxEvent), end=' ')
+        print(self._lspace('Took in ms', 12), end=' ') # len: 12+1+2 = 15 
+        print(self._lspace('Total in ms', 12), end=' ') # len: 12+1+2 = 15
+        print(self._lspace('Took%', 8))
+        hLine = lenCount+maxEvent+3+15+15+9
+        tLine = hLine-15-9-2-2
+        print('-'*hLine)
+
+        # Process Events Once
+        if len(self.events) > 0 and 'Percent' not in self.events[0]:
+            self.event_process()
+
+        if order and order.lower() == 'asc':
+            self.events.sort(key=operator.itemgetter('Percent'), reverse=True)
+
+        if order and order.lower() == 'desc':
+            self.events.sort(key=operator.itemgetter('Percent'), reverse=False)
+
+        # Print Events
+        for i, event in enumerate(self.events):
+            print(self._lspace(event['#'], lenCount), end=' ')
+            print(self._rspace(event['Event'], maxEvent), end=' ')
+            print(self._lspace('{:.3f}'.format(event['Took']), 12), end=' ') 
+            print(self._lspace('{:.3f}'.format(event['Total']), 12), end=' ')
+            print(self._lspace('{:.2f}'.format(event['Percent'])+'%', 9))
+
+        # Print Total
+        print('-'*hLine)
+        print(self._lspace('Total in ms', tLine), self._lspace(self.events[-1]['Total'], 12)) 
+
+
     def took(self):
         if len(self.events) == 0:
             return 0
@@ -787,13 +865,13 @@ class DictErr:
             aa.dict = []
         except Exception as err:
             if not silent:
-                print(f'1. {type(err).__name__}: {err}')
+                print(f'1. {type(err).__name__}: {err}') # type: ignore
 
         try:
             aa.dict = {}
         except Exception as err:
             if not silent:
-                print(f'2. {type(err).__name__}: {err}')
+                print(f'2. {type(err).__name__}: {err}') # type: ignore
 
 
         tags = {'Tags': []}
@@ -814,15 +892,14 @@ def get_args():
     arg_desc = '''\
 Utility Functions & Classes
 ------------------------------------------------------------
-Utilty to manage cache, color, date, files, folders, log, 
+Utilty to manage cache, color, date, files, folders, logs, 
     print, and time function with calsses for Timer and AST
     for Abstract Syntax Tree.
 '''
     epilog = '''\
-...
+GitHub: https://github.com/FMI-Test/api
 '''
     parser = argparse.ArgumentParser(formatter_class = argparse.RawDescriptionHelpFormatter,
-                                     prog = __name__,
                                      description= arg_desc,
                                      epilog = epilog)
     '''
@@ -836,43 +913,51 @@ Utilty to manage cache, color, date, files, folders, log,
                          help='skip vars')
     '''
 
-    parser.add_argument('-s', '--skip-vars', action='store_true', help='skip env vars')
-    parser.add_argument('-l', '--skip-local', action='store_true', help='skip local env vars')
-    parser.add_argument('-g', '--skip-global', action='store_true', help='skip global env vars')
+    parser.add_argument('-c', '--show-colors', action='store_true', help='show colors range. Default is skip')
+    parser.add_argument('-g', '--show-global', action='store_true', help='show global env vars. Default is skip')
+    parser.add_argument('-l', '--show-local', action='store_true', help='show local env vars. Default is skip')
+    parser.add_argument('-o', '--show-logs', action='store_true', help='show log levels. Default is skip')
+    parser.add_argument('-t', '--show-timers', action='store_true', help='show Timer Asc & Desc Demo. Default is skip')
 
     return vars(parser.parse_args())
 
 if __name__ == '__main__':
     args = get_args()
 
+    timer = Timer()
+    timer.set('Demo Begin')
+
     UNITTEST = True
     rName = cur_file().title()
     ppwide(f'### Utilities Function / {rName}')
+    timer.set(rName)
 
     cur_level = LOGLEVEL
     cur_colored = COLORED
     COLORED = True
-    for level in log_levels():
-        LOGLEVEL = level
-        bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
-        bLevel    = LOGLEVEL
-        bTrace    = LOGLEVEL in [ 'TRACE' ]
-        bDebug    = LOGLEVEL in [ 'DEBUG', 'TRACE' ]
-        bInfo     = LOGLEVEL in [ 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
-        bWarning  = LOGLEVEL in [ 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
-        bError    = LOGLEVEL in [ 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
-        bCritical = LOGLEVEL in [ 'CRITICAL', 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+    if args.get('show_logs'):
+        for level in log_levels():
+            LOGLEVEL = level
+            bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
+            bLevel    = LOGLEVEL
+            bTrace    = LOGLEVEL in [ 'TRACE' ]
+            bDebug    = LOGLEVEL in [ 'DEBUG', 'TRACE' ]
+            bInfo     = LOGLEVEL in [ 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+            bWarning  = LOGLEVEL in [ 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+            bError    = LOGLEVEL in [ 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+            bCritical = LOGLEVEL in [ 'CRITICAL', 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
 
-        ppwide(f'Utilities Function / {rName} / Log / {level}')
-        print(f'unittest whichLog():{whichLog()}, isDebug():{isDebug()}, isTrace():{isTrace()}')
-        trace(f'unittest')
-        debug(f'unittest')
-        info(f'unittest')
-        success(f'unittest')
-        warning(f'unittest')
-        error(f'unittest')
-        iAbort(f'unittest')
-        sysExit(f'unittest')
+            ppwide(f'Utilities Function / {rName} / Log / {level}')
+            print(f'unittest whichLog():{whichLog()}, isDebug():{isDebug()}, isTrace():{isTrace()}')
+            trace(f'unittest')
+            debug(f'unittest')
+            info(f'unittest')
+            success(f'unittest')
+            warning(f'unittest')
+            error(f'unittest')
+            iAbort(f'unittest')
+            sysExit(f'unittest')
+        timer.set('Logs Demo')
 
     ppwide(f'### Utilities Function / {rName} / Colors')
     for color in colors():
@@ -883,6 +968,7 @@ if __name__ == '__main__':
             incolor(f'{cStyles()[2]}', color, cStyles()[2]), 
             incolor(f'{cStyles()[0]}', color, cStyles()[0])
         )
+    timer.set('Colors Demo')
 
     ppwide(f'Utilities Function / {rName} / cur_dir()')
     ppjson(cur_dir())
@@ -892,7 +978,8 @@ if __name__ == '__main__':
     ppwide(f'### Utilities Function / {rName} / AST')
     ast = AST(file)
     ast.print_info()
-    
+    timer.set('AST Demo')
+
     print()
     td = 'days=5 )'
     spc = 13
@@ -901,6 +988,7 @@ if __name__ == '__main__':
     print(sspace, incolor(lspace('get_dt()', len(td)+spc+2),'iYellow'), ':', get_dt() )
     print(sspace, incolor(lspace('get_dtutc()', len(td)+spc+2),'iYellow'), ':', get_dtutc() )
     print(sspace, incolor(lspace('iso8601Time()', len(td)+spc+2),'iYellow'), ':', iso8601Time() )
+    timer.set('Demo Date & Time')
 
     print()
     ppwide(f'### Utilities Function / {rName} / Time Delta')
@@ -927,34 +1015,38 @@ if __name__ == '__main__':
         print('get_tdelta(', lspace(msg, spc)+',', td, ':', new_date)
     except Exception as err:
         print(msg, 'error:', err)
-    
+    timer.set('Demo Time Delta')
+
     print()
     ppwide(f'### Utilities Function / {rName} / Rich Color')
 
-    # console.rule("[bold red]Chapter 1")
-    # console.print(locals())
-    # aligns = [ 'left', 'center', 'right' ]
-    # align = aligns[0]
-    # types = [ 'blink', 'bold', 'italic', 'underline' ]
-    # for type in types:
-    #     for i, color in enumerate(colors()):
-    #         if color[0:1] != 'i':
-    #             if i == 5 or i == 13: color = 'dodger_blue1'
-    #         else:
-    #             color = 'bright_'+color[1:]
-    #         if 'Gray' in color: color = color.replace('Gray', 'Black')
-    #         i += 1
-    #         color = color.lower().strip()
-    #         console.rule(f"[{type} {color}]Chapter {i} {type } {color.title()}" ,align=align)
+    if args.get('show_colors'):
+        console.rule("[bold red]Chapter 1")
+        console.print(locals())
+        aligns = [ 'left', 'center', 'right' ]
+        align = aligns[0]
+        types = [ 'blink', 'bold', 'italic', 'underline' ]
+        for type in types:
+            for i, color in enumerate(colors()):
+                if color[0:1] != 'i':
+                    if i == 5 or i == 13: color = 'dodger_blue1'
+                else:
+                    color = 'bright_'+color[1:]
+                if 'Gray' in color: color = color.replace('Gray', 'Black')
+                i += 1
+                color = color.lower().strip()
+                console.rule(f"[{type} {color}]Chapter {i} {type } {color.title()}" ,align=align) # type: ignore
 
-    # for c in range(0,255):
-    #     if c == 4 or c == 12: c = 33
-    #     console.print(f"{lspace(c,3)}. You can use style with value of any: color({c})", style=f'color({c})')
+        for c in range(0,255):
+            if c == 4 or c == 12: c = 33
+            console.print(f"{lspace(c,3)}. You can use style with value of any: color({c})", style=f'color({c})')
+        timer.set('Demo Rich Colors')
 
     for color in colors():
         console.print(rColor(f'You can use style with value of many colors like {color}', color))
+    timer.set('Demo Rich Color')
 
-    if not (args.get('skip_vars') or args.get('skip_local')):
+    if args.get('show_local'):
         lVars = locals()
         print()
         ppwide(f'### Utilities Function / {rName} / Locals ({len(lVars)})')
@@ -963,8 +1055,9 @@ if __name__ == '__main__':
             i += 1
             row = lspace(i, 5)
             print(f'{IND_SPC}{row}. Local:', var, get_type(var), len(var))
+        timer.set('Demo Local Env Vars')
 
-    if not (args.get('skip_vars') or args.get('skip_global')):
+    if args.get('show_global'):
         gVars = globals()
         print()
         ppwide(f'### Utilities Function / {rName} / Globals ({len(gVars)})')
@@ -972,10 +1065,30 @@ if __name__ == '__main__':
             i += 1
             row = lspace(i, 5)
             print(f'{IND_SPC}{row}. Global:', var, get_type(var), len(var))
+        timer.set('Demo Global Env Vars')
 
     ppwide(f'### Utilities Function / {rName} / Virtual Environment')
     print('Is venv activated?   ', isVenv())
     print('Is local environment?', isLocal())
+    timer.set('Demo Virtual Environment')
+    timer.set('Demo End')
+
+    print()
+    ppwide(f'### Utilities Function / {rName} / Timer Demo')
+    timer.print_table()
+
+    if args.get('show_timers'):
+        print()
+        ppwide(f'### Utilities Function / {rName} / Timer Demo - Took Asending')
+        timer.print_table('asc')
+
+        print()
+        ppwide(f'### Utilities Function / {rName} / Timer Demo - Took Descending')
+        timer.print_table('desc')
+    
+    print()
+    print(f'Usage: {sys.argv[0]} --help')
+
 '''
     243 gray
     227 yellow
