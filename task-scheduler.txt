@@ -1,0 +1,22 @@
+# Task Scheuler data model 
+guid: ...
+dt: Date timestamp of schedule 
+ts: task creation dt 
+description: ...
+ttl: time to leave in second 
+repeat: 0:none | seconds 
+retry: 0:no | n:n times
+success:
+  uri, ...
+  ttl
+  contain string
+  not contain string
+  = n
+  != n
+  and ...
+  or ...
+
+Depends on: 
+  task: 1
+  execute:
+    after | concurrent | after n seconds

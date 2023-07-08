@@ -1,0 +1,994 @@
+#!/usr/bin/python
+
+import argparse
+import ast
+import boto3
+import colorama
+import csv
+import datetime
+import inspect
+import json
+import os
+import platform
+import sys
+import uuid
+import yaml
+
+from colorama import init as colorama_init
+from colorama import Fore
+from colorama import Style
+from datetime import date, datetime, timezone, timedelta
+from rich.console import Console
+console = Console()
+
+colorama_init()
+if platform.system() == 'Windows': 
+    from colorama import just_fix_windows_console
+    just_fix_windows_console()
+
+CACHE_PATH = os.environ.get('CACHE_PATH')
+LOGLEVEL = os.environ.get('LOGLEVEL', 'WARNING')
+COLORED = os.environ.get('COLORED')
+UNITTEST = False
+
+NUM_SPC = 4
+INDENT = 2
+IND_SPC = ' '*INDENT
+TO_LEN = 90
+REP = '#'
+
+bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
+bLevel    = LOGLEVEL
+bTrace    = LOGLEVEL in [ 'TRACE' ]
+bDebug    = LOGLEVEL in [ 'DEBUG', 'TRACE' ]
+bInfo     = LOGLEVEL in [ 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+bWarning  = LOGLEVEL in [ 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+bError    = LOGLEVEL in [ 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+bCritical = LOGLEVEL in [ 'CRITICAL', 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+
+def log_levels():
+    return [
+         'TRACE',
+         'DEBUG',
+         'INFO',
+         'WARNING',
+         'ERROR',
+         'CRITICAL',
+    ]
+
+def trace(*args, **kwargs): 
+    if bTrace: print( incolor('TRACE:', 'iYellow'), *args, file=sys.stderr, **kwargs )
+
+def debug(*args, **kwargs): 
+    if bDebug: print( incolor('DEBUG:', 'iYellow'), *args, file=sys.stderr, **kwargs )
+
+def info(*args, **kwargs): 
+    if bInfo: print( incolor('INFO:', 'iGreen'), *args, file=sys.stderr, **kwargs )
+
+def success(*args, **kwargs): 
+    if bInfo: print(incolor('SUCCESS:', 'iGreen'), *args, file=sys.stderr, **kwargs )
+
+def warning(*args, **kwargs): 
+    if bWarning: print(incolor('WARNING:', 'iRed'), *args, file=sys.stderr, **kwargs )
+
+def error(*args, **kwargs): 
+    if bError: print(incolor('ERROR:', 'iRed'), *args, file=sys.stderr, **kwargs )
+
+def iAbort(*args, **kwargs): 
+    if bCritical: print(incolor('ABORT:', 'iRed'), *args, file=sys.stderr, **kwargs )
+    if UNITTEST: return 
+    sys.exit(1)
+
+def sysExit(*args, **kwargs): 
+    if bCritical: print(incolor('EXIT:', 'iGreen'), *args, file=sys.stderr, **kwargs )
+    if UNITTEST: return 
+    sys.exit(0)
+
+def isDebug(): return bDebug
+def isTrace(): return bTrace
+
+def isFile(file): return os.path.isfile(file)
+def isFolder(path): return os.path.exists(path)
+
+def whichLog(): return bLevel
+def whichPlatform(): return platform.system()
+
+# Api
+
+def isVenv(): return 'VIRTUAL_ENV' in os.environ
+def isLocal(): return 'bamdad' in cur_dir()['Path'] 
+def get_host_data(): return {'fqdn': '0.0.0.0'}
+
+
+# Folder Management
+def cur_dir():
+    caller_frame = inspect.stack()[1]
+    file = caller_frame.filename
+    fullPath = os.path.realpath(file)
+    path, filename = os.path.split(fullPath)
+    res = {
+        'CWD': os.getcwd(),
+        'Path': path,
+        'File': file,
+        'FileName': filename,
+        'Name': os.path.splitext(filename)[0],
+        'Platform': platform.system(),
+    }
+    for k in res.keys():
+        res[k] = uni_path(res[k])
+    return res
+
+def cur_file(add_path=None, prefix=None):
+    add_path = add_path+'/' if add_path else ''
+    prefix = prefix+'-' if prefix else ''
+    caller_frame = inspect.stack()[1]
+    file = caller_frame.filename
+    fullPath = os.path.realpath(file)
+    path, filename = os.path.split(fullPath)
+    res = os.path.splitext(filename)[0]
+    return add_path+prefix+res
+
+def dot_path(path):
+    return path.replace('\\','/').replace('/./','/').replace('/','.')
+
+def mk_folder(path):
+    if not os.path.exists(path):
+        os.makedirs(path)
+
+def rm_empty_folder(path):
+    if not os.path.exists(path): return
+    folders = list(os.walk(path))
+    for folder in folders:
+        # print ('all folder ->', folder)
+        if not folder[2]:
+            os.rmdir(folder[0])
+
+def uni_path(path=''): 
+    return path.replace('\\','/').replace('/./','/')
+
+# Print util
+def rspace(string, width=3):
+    return str(string) + ' '*(width-len(str(string))) if len(str(string)) < width else str(string)
+
+def lspace(string, width=3):
+    return  ' '*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+def ndigits(string, width=3):
+    return  '0'*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+def progress_print(counter=8, indent=8, limit=88, char='.'):
+    if counter == indent: sys.stdout.write(' '*indent)
+    counter += 1
+    if counter > limit:
+        print()
+        counter = indent
+    else:
+        sys.stdout.write('.')
+    sys.stdout.flush()
+    return counter
+
+def ppwide(string=REP, rep=REP, width=TO_LEN):
+    print(to_len(string, rep=rep, width=width))
+
+def to_space(string, width=3):
+    return  ' '*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+def to_size(num: int | str, spc: int = NUM_SPC) -> str:
+    '''Returns string with leading empty space to desired lenght'''
+    return ' '*(spc-len(str(num)))+str(num) 
+
+def to_len(char: str, **kwargs) -> str:
+    '''Returns string followed by a space and dashed to desired space
+    
+    Args:
+        char (str | int): input string. If is single character then output is its replication.
+        
+    **kwargs:
+        rep (str): character to replicate to the desired width. Default '-'.
+        width (int): desired width. Default 90.
+
+    Returns:
+        Returns string followed by a space and desired replication character to desired space
+    '''
+    rep = kwargs.get('rep', REP)
+    width = kwargs.get('to_len', TO_LEN)
+    spc = ' '
+    if len(str(char)) == 1:
+        rep = spc = char
+    return f"{str(char)}{spc}{rep*(width-len(str(char))-1)}" if len(char) < width else char
+
+def colors():
+    return [
+        'Black',    # Black
+        'Gray',     # Gray
+        'Red',      # Red
+        'Green',    # Green
+        'Yellow',   # Yellow
+        'Blue',     # Blue
+        'Magenta',  # Magenta
+        'Cyan',     # Cyan
+        'White',    # White
+        'iBlack',   # Light Black
+        'iGray',    # Light Gray
+        'iRed',     # Light Red
+        'iGreen',   # Light Green
+        'iYellow',  # Light Yellow
+        'iBlue',    # Light Blue
+        'iMagenta', # Light Magenta
+        'iCyan',    # Light Cyan
+        'iWhite',   # Light White
+    ]
+
+def iColors():
+    return [ 
+        'LIGHTBLACK_EX',
+        'LIGHTRED_EX',
+        'LIGHTGREEN_EX',
+        'LIGHTYELLOW_EX',
+        'LIGHTBLUE_EX',
+        'LIGHTMAGENTA_EX',
+        'LIGHTCYAN_EX',
+        'LIGHTWHITE_EX',
+    ]
+
+def cStyles():
+    return [
+        'DIM', 
+        'NORMAL', 
+        'BRIGHT',
+    ]
+
+def incolor(string, color, cStyle='Normal'):
+    if COLORED is None: return string
+
+    cTitle = color.title()
+    if cTitle[0:1] == 'I': cTitle = color[0:1].lower()+color[1:].title()
+    cTitle = cTitle.replace('Gray', 'Black')
+    cTitle = cTitle.replace('iGray', 'iBlack')
+
+    sColor = None
+    paint = None
+    nc = getattr(Style, 'RESET_ALL')
+    if cTitle[0:1] == 'i':
+        sColor = f'LIGHT{cTitle[1:].upper()}_EX'
+        if sColor in iColors():
+            paint = getattr(Fore, sColor)
+    elif cTitle in colors():
+        paint = getattr(Fore, cTitle.upper())
+
+    sString = 'NORMAL'
+    styles = [ 'DIM', 'NORMAL', 'BRIGHT' ]
+    if cStyle.upper() in styles: 
+        sString = cStyle.title()
+        cStyle = getattr(Style, cStyle.upper())
+
+    if isTrace():
+        print(f'Color : {color}')
+        print(f'cTitle: {cTitle}')
+        print(f'sColor: {sColor}')
+        print(f'cStyle : {sString}')
+
+    if paint:
+        return f"{paint}{cStyle}{string}{nc}"
+    
+    return string
+
+def rColor(string, color, cStyle=''):
+    if COLORED is None: return string
+
+    cTitle = color.title()
+    if cTitle[0:1] == 'I': cTitle = color[0:1].lower()+color[1:].title()
+    if cTitle not in colors(): return string
+
+    styles = [ 'b', 'u' ]
+    if cStyle and cStyle not in styles: cStyle = ''
+
+    color = color.lower()
+    if color in [ 'blue', 'iblue' ] :
+        color = 'dodger_blue1'
+    
+    if color[0:1] == 'i':
+        color = 'bright_'+color[1:]
+    if 'gray' in color: color = color.replace('gray', 'black')
+    if color == 'yellow': color = f'color({11})'
+    if color == 'magenta': color = f'color({13})'
+    color = color.strip()
+    string = f'[{color} {cStyle}]{string}'
+    return string 
+
+# File Management
+def rm_file(file):
+    if os.path.isfile(file):
+        os.remove(file)
+    return os.path.isfile(file)
+
+def file_read_lines(my_file) -> list:
+    try:
+        with open(my_file) as file:
+            rs = file.readlines()
+            res = []
+            for r in rs:
+                r = r.replace('\r\n','').replace('\n','').strip()
+                res.append(r)
+            return res
+    except Exception as err:
+        error('utils.file_read_lines, file:', my_file, err)
+    return []
+    
+def file_append_line(my_file, line):
+    try:
+        with open(my_file, 'a') as file:
+            file.write(str(line)+'\n')
+            return True
+    except Exception as err:
+        error('utils.file_append_line, file:', my_file, 'line:', line, 'error:', err)
+        return False
+
+def get_file(my_file):
+    try:
+        with open(my_file, 'r') as file:
+            res = file.read()
+            return res
+    except Exception as err:
+        error('utils.get_file, file:', my_file, 'error:', err)
+        return False # type: ignore
+
+def put_file(my_file, data):
+    try:
+        with open(my_file, 'w') as file:
+            file.write(str(data)+'\n')
+            return True
+    except Exception as err:
+        error('utils.put_file, file:', my_file, 'data:', data, 'error:', err)
+        return False
+
+def get_csv(my_file):
+    res = []
+    warning('utils.get_csv::file', my_file)
+    try:
+        with open(my_file, newline='') as file:
+            rs = csv.reader(file, quoting=csv.QUOTE_ALL)
+            for r in rs:
+                res.append(r)
+            return res
+    except Exception as err:
+        error('utils.get_csv, file:', my_file, 'error:', err)
+        return []
+
+def put_csv(my_file, data):
+    """CSV file writer
+    
+    Params:
+        file (str):
+            csv_file.csv
+        data: [
+            {key: val, key1: val1, ...}, # each row items
+            {key: val, key1: val1, ...}, # each row items
+        ]
+        
+    Returns True or False
+    """
+    try:
+        with open(my_file, 'w', newline='') as file:
+            writer = csv.writer(file)
+            i = 0
+            for rs in data:
+                if i == 0:
+                    header = rs.keys()
+                    writer.writerow(header)
+                    trace(rs.keys())
+                i += 1
+                writer.writerow(rs.values())
+        return True
+    except Exception as err:
+        error('utils.put_csv, file:', my_file, 'error:', err)
+        return False
+
+def get_json(my_file: str):
+    try:
+        with open(my_file, 'r') as file:
+            res = json.load(file)
+        return res
+    except Exception as err:
+        error('utils.get_json, file:', my_file, 'error:', err)
+        return {}
+
+def put_json(my_file, my_data, minify=False):
+    try:
+        with open(my_file, 'w') as file:
+            if minify:
+                json.dump(my_data, file, default=str, sort_keys=False)
+            else:
+                json.dump(my_data, file, indent=4, default=str, sort_keys=False)
+        return True
+    except Exception as err:
+        error('utils.put_json, file:', my_file, 'error:', err)
+        return False
+              
+def get_yaml(my_file: str):
+    try:
+        with open(my_file, 'r') as file:
+            res = yaml.safe_load(file)
+        return res
+    except Exception as err:
+        error('utils.get_yaml, file:', my_file, 'error:', err)
+        return ''
+
+class NoAliasDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):
+        return True
+    
+def put_yaml(my_file, my_data):
+    try:
+        with open(my_file, 'w') as file:
+            res = yaml.dump(my_data, file, Dumper=NoAliasDumper)
+        return True
+    except Exception as err:
+        error('utils.put_yaml, file:', my_file, 'error:', err)
+        return False
+
+def pjson(data, indent: int=INDENT) -> str:
+    '''Retuens json dump string of input'''
+    return json.dumps(data, indent=INDENT, default=str)
+
+def pyaml(data, indent: int=INDENT) -> str:
+    '''Returns yaml dump string of input'''
+    return yaml.dump(data, indent=INDENT, sort_keys=False, Dumper=NoAliasDumper)
+
+def ppjson(data): print(pjson(data))
+def ppyaml(data): print(pyaml(data))
+
+
+def printl(char: str, **kwargs) -> None:
+    print(to_len(char, **kwargs))
+
+def printll(char: str, **kwargs) -> None:
+    '''Print an empty line followed by print with provided input'''
+    print()
+    printl(char, **kwargs)
+
+# Data Management
+def get_uuid():
+    return uuid.uuid4()
+
+def csv_json(data):
+    res = []
+    keys = []
+    i = 0
+    for i, rs in enumerate(data):
+        if i == 0:
+            keys = rs
+            trace(f'keys: {keys}')
+        else:
+            row = {}
+            for key, val in enumerate(rs):
+                warning(f'{keys[key]}: {val}')
+                row[keys[key]] = val
+            res.append(row)
+            trace('row:', row)
+    return res
+
+def find_between(char, left='(', right=')'):
+    res = str(char)
+    try:
+        lIndex = res.index(left) + len(left)
+        rIndex  =res.index(right, lIndex)
+        # Return if exist
+        return res[lIndex:rIndex]
+    except Exception as err:
+        return char
+    
+def get_type(var):
+    return find_between(type(var), left="'", right="'")
+
+def format_aws_acc(acc):
+    acc = str(acc)
+    res = ''
+    for i in range(0, len(acc), 4):
+        chars = acc[i:i+4]
+        res += chars if not res else '-'+chars
+    return res
+
+# Time, Cache & Session    
+def get_dt() -> str:
+    return datetime.now().astimezone(tz=None).isoformat()
+
+def get_dtutc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+def iso8601Time() -> str:
+    '''Returns ISO 8601 datetime string'''
+    return datetime.now(timezone.utc).isoformat()
+
+def get_tdelta(now_date, **kwargs: dict[str, int]) -> str:
+    '''Returns isoformat timedelta of now_date and valid **kwargs for timedelta
+    
+    Params:
+        days         (int): optional 
+        seconds      (int): optional
+        microseconds (int): optional
+        milliseconds (int): optional
+        minutes      (int): optional
+        hours        (int): optional
+        weeks        (int): optional
+    '''
+    days = kwargs.get('days', 0)
+    seconds = kwargs.get('seconds', 0)
+    microseconds = kwargs.get('microseconds', 0)
+    milliseconds = kwargs.get('milliseconds', 0)
+    minutes = kwargs.get('minutes', 0)
+    hours = kwargs.get('hours', 0)
+    weeks = kwargs.get('weeks', 0)
+
+    try:
+        new_date = datetime.fromisoformat(now_date) + timedelta(
+            days=days,  # type: ignore
+            seconds=seconds, # type: ignore
+            microseconds=microseconds, # type: ignore
+            milliseconds=milliseconds, # type: ignore
+            minutes=minutes, # type: ignore
+            hours=hours, # type: ignore
+            weeks=weeks # type: ignore
+            )
+        return new_date.isoformat()
+    except Exception as err:
+        error('utils.get_tdelta', err)
+        return now_date
+
+def safe_sess_name(name, size=20):
+    res = name
+    size -= 1
+    chars_filter = ' :~`!#$%^&*()_;:"\\|][}{<>?}'+"'"
+    unsafe_chars = [*chars_filter]
+    unsafe_chars.append('---')
+    unsafe_chars.append('--')
+
+    for c in unsafe_chars:
+        res = res.replace(c, '-')
+        trace(f'{rspace(name, 50)} :: sess: {res[0:size]}')
+    return res[0:size]
+    
+def file_mtime(file):
+    if os.path.isfile(file):
+        return os.path.getmtime(file)
+    warning('utils.file_mtime invalid path:', file)
+    return None
+
+def file_mtime_after(file, ts):
+    if os.path.isfile(file):
+        fts = os.path.getmtime(file)
+        if fts > float(ts): return True
+        if fts < float(ts): return False
+    warning('utils.file_mtime_after invalid path:', file)
+    return False
+
+def file_mtime_before(file, ts):
+    if os.path.isfile(file):
+        fts = os.path.getmtime(file)
+        if fts < float(ts): return True
+        if fts > float(ts): return False
+    warning('utils.file_mtime_before invalid path:', file)
+    return False
+
+def get_ts():
+    return float(format(datetime.timestamp(datetime.now()), '.6f'))
+
+def fmt_ts(ts, digits=6):
+    return float(format(ts, f'.{digits}f'))
+
+def took_ts(ts):
+    return float(format(get_ts()-ts, '.6f'))
+
+def took_ts_hms(ts):
+    return str(timedelta(seconds=get_ts()-ts))
+
+def cache_file(cName):
+    cPath = cur_dir()['Path']+'/__cache__'
+    trace('utils.cache_file::cPath',cPath)
+    mk_folder(cPath)
+    CACHE_PATH = os.environ.get('CACHE_PATH', cPath)
+    cFile = f'{CACHE_PATH}/__cache__{cName}.json'
+    trace('utils.cache_file::cFile',cFile)
+    return cFile
+
+def get_cache(cName):
+    cFile = cache_file(cName)
+    trace('utils.get_cache::isFile(cFile)',isFile(cFile))
+
+    try:
+        with open(cFile) as file:
+            cData = json.load(file)
+        if get_ts() > float(cData['Expiration']):
+            warning('cache expired!')
+            return False
+        trace(f'urtils.get_cache success. name: {cName}')
+        return cData['Data']
+    except Exception as err:
+        error(f'utils.get_cache failed. name: {cName}, error:', err)
+        return False
+
+def set_cache(cName, cData, ttl=86400):
+    res = False
+    cFile = cache_file(cName)
+
+    cExpire = get_ts() + ttl
+    jData = {
+        'Name': cName,
+        'Created': datetime.now(),
+        'Expires': datetime.now() + timedelta(seconds=int(ttl)),
+        'Expiration': cExpire,
+        'TTL': ttl,
+        'Data': cData,
+    }
+    try:
+        with open(cFile, 'w') as file:
+            json.dump(jData, file, default=str, sort_keys=False)
+        trace(f'urtils.set_cache success. name: {cName}')
+        return True
+    except Exception as err:
+        error(f'urtils.set_cache failed. name: {cName}, error:', err)
+        return False
+
+def unset_cache(cName):
+    cFile = cache_file(cName)
+    if os.path.isfile(cFile):
+        os.remove(cFile)
+    return os.path.isfile(cFile)
+
+def get_session(profile='default'):
+    '''Returns boto3 session by profile name or 'default' profile if no profile requested'''
+    try: 
+        session = boto3.Session(profile_name=profile)
+        return session
+    except Exception as err:
+        pass
+    return 
+
+class Timer:
+    def __init__(self):
+        self.ts = 0
+        self.events = []
+        self.header = [ '#', 'Event','Took','Total' ]
+        self.table = []
+
+    def get_ts(self):
+        ts = datetime.timestamp(datetime.now())
+        if not self.ts:
+            self.ts = ts
+        return ts
+    
+    def iso8601Time(self) -> str:
+        '''Returns ISO 8601 Time string'''
+        return datetime.now(timezone.utc).isoformat()
+
+    def set(self, char: str =''):
+        ts = self.get_ts()
+        utc = self.iso8601Time()
+        row = len(self.events)+1
+        if len(self.events) == 0:
+            took = total = 0 
+        else:
+            took  = ts-self.events[-1]['TimeStamp']
+            total = ts-self.events[0]['TimeStamp']
+        self.events.append({
+            '#': row,
+            'Event': char, 
+            'TimeStamp': ts,
+            'UTC': utc,
+            'Took': took,
+            'Total': total
+        })
+        self.table.append( [ row, char, took, total ] )
+
+    def get(self):
+        return self.events
+
+    def get_table(self):
+        return {
+            'Header': self.header,
+            'Table': self.table
+        }
+    def took(self):
+        if len(self.events) == 0:
+            return 0
+        return '%.3f' % self.events[-1]['Total']
+
+
+# Abstract Syntax Tree 
+class AST:
+    '''Generates functions, classes, methods and their arguments for a given python filename
+
+    Args:
+        filename (str): Python filename
+
+    Returns:
+        None 
+    '''
+    def __init__(self, filename=os.path.basename(__file__)):
+        self.filename = filename
+        self.node = None
+        self.data = {
+            'Functions': [],
+            'Classes': []
+        }
+        try:
+            with open(filename) as file:
+                self.node = ast.parse(file.read()) # type: ignore
+
+            self.functions = [n for n in self.node.body if isinstance(n, ast.FunctionDef)] # type: ignore
+            self.classes =   [n for n in self.node.body if isinstance(n, ast.ClassDef)] # type: ignore
+
+            for function in self.functions:
+                self.__info(function)
+
+            for class_ in self.classes:
+                methods_info = []
+                methods = [n for n in class_.body if isinstance(n, ast.FunctionDef)] # type: ignore
+                for method in methods:
+                    methods_info.append(self.__info(method, isClass=True))
+                self.data['Classes'].append({'Class': class_.name, 'Methods': methods_info}) # type: ignore
+        except FileNotFoundError as err:
+            print(f'FileNotFoundError: {err}')
+        except Exception as err:
+            print(f'UnexpectedError: {err}')
+
+    def __info(self, functionNode, isClass = False):
+        args = ([arg.arg for arg in functionNode.args.args])
+        if not isClass:
+            self.data['Functions'].append({functionNode.name: args})
+        return {functionNode.name: args}
+
+    def __print_func(self, data, isClass = False):
+        num = 2 if isClass else 1
+        i = 0
+        for rs in data:
+            i += 1
+            iStr = lspace(i, 3)
+            for func,args in rs.items():
+                args_str = ', '.join(args)
+                if len(args) > 0:
+                    console.print(f"{IND_SPC*num}{iStr}. {rColor(func,'iYellow')}( {rColor(args_str,'iCyan')} )")
+                else:
+                    console.print(f"{IND_SPC*num}{iStr}. {rColor(func,'iYellow')}()")
+
+        return
+
+    def get_info(self):
+        return self.data
+
+    def print_info(self):
+        fCount = len(self.data['Functions'])
+        cCount = len(self.data['Classes'])
+        printl(f'{self.filename} Functions ({fCount})')
+        self.__print_func(self.data['Functions'])
+        printll(f'{self.filename} Classes ({cCount})')
+        for i,class_ in enumerate(self.data['Classes']): 
+            if i > 0: print()
+            i += 1
+            iStr = lspace(i, 3)
+            console.print(f"{IND_SPC}{iStr}. Class {rColor(class_['Class'],'iGreen')}")
+            self.__print_func(class_['Methods'], isClass=True)
+
+class DictErr:
+    def __init__(self, aa, silent=True):
+        if silent:
+            printll('Dictionary Error Swallowing Anti-Pattern')
+            printl('No error message at all')
+        else:
+            printll('Dictionary Error Hiding Anti-Pattern')
+            printl('Error message but hides the location that caused the error')
+        print('See: https://en.wikipedia.org/wiki/Error_hiding')
+        print(f'dict          : {aa}')
+        print(f'dict.keys()   : {aa.keys()}')
+        print(f'dict.values() : {aa.values()}')
+        print(f'dict.items()  : {aa.items()}')
+
+        try:
+            aa.dict = []
+        except Exception as err:
+            if not silent:
+                print(f'1. {type(err).__name__}: {err}')
+
+        try:
+            aa.dict = {}
+        except Exception as err:
+            if not silent:
+                print(f'2. {type(err).__name__}: {err}')
+
+
+        tags = {'Tags': []}
+        printll('Key/Value')
+        for key,val in aa.items():
+            dict = {'Name': key, 'Value': val}
+            tags['Tags'].append(dict)
+            print(f'{IND_SPC}{dict}')
+
+        printll('Tags - Json')
+        print(pjson(tags))
+
+        printll('Tags - Yaml')
+        print(pyaml(tags))
+
+def get_args():
+    # https://docs.python.org/3/library/argparse.html
+    arg_desc = '''\
+Utility Functions & Classes
+------------------------------------------------------------
+Utilty to manage cache, color, date, files, folders, log, 
+    print, and time function with calsses for Timer and AST
+    for Abstract Syntax Tree.
+'''
+    epilog = '''\
+...
+'''
+    parser = argparse.ArgumentParser(formatter_class = argparse.RawDescriptionHelpFormatter,
+                                     prog = __name__,
+                                     description= arg_desc,
+                                     epilog = epilog)
+    '''
+    parser.add_argument('filename', type=str,                       # optional positional argument
+                         help='Get filename')
+    parser.add_argument('path', type=str, required=True,            # required positional argument
+                         help='Get filename')
+    parser.add_argument('-c', '--count' type=int,                   # option value
+                         help='Get count') 
+    parser.add_argument('-s', '--skip-vars', action='store_true',   # on/off flag
+                         help='skip vars')
+    '''
+
+    parser.add_argument('-s', '--skip-vars', action='store_true', help='skip env vars')
+    parser.add_argument('-l', '--skip-local', action='store_true', help='skip local env vars')
+    parser.add_argument('-g', '--skip-global', action='store_true', help='skip global env vars')
+
+    return vars(parser.parse_args())
+
+if __name__ == '__main__':
+    args = get_args()
+
+    UNITTEST = True
+    rName = cur_file().title()
+    ppwide(f'### Utilities Function / {rName}')
+
+    cur_level = LOGLEVEL
+    cur_colored = COLORED
+    COLORED = True
+    for level in log_levels():
+        LOGLEVEL = level
+        bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
+        bLevel    = LOGLEVEL
+        bTrace    = LOGLEVEL in [ 'TRACE' ]
+        bDebug    = LOGLEVEL in [ 'DEBUG', 'TRACE' ]
+        bInfo     = LOGLEVEL in [ 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+        bWarning  = LOGLEVEL in [ 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+        bError    = LOGLEVEL in [ 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+        bCritical = LOGLEVEL in [ 'CRITICAL', 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
+
+        ppwide(f'Utilities Function / {rName} / Log / {level}')
+        print(f'unittest whichLog():{whichLog()}, isDebug():{isDebug()}, isTrace():{isTrace()}')
+        trace(f'unittest')
+        debug(f'unittest')
+        info(f'unittest')
+        success(f'unittest')
+        warning(f'unittest')
+        error(f'unittest')
+        iAbort(f'unittest')
+        sysExit(f'unittest')
+
+    ppwide(f'### Utilities Function / {rName} / Colors')
+    for color in colors():
+        iFunc = rspace(f'incolor( {color} )', 20)
+        print(
+            iFunc, 
+            incolor(f'Unittest for {color} {cStyles()[1]}', color, cStyles()[1]),
+            incolor(f'{cStyles()[2]}', color, cStyles()[2]), 
+            incolor(f'{cStyles()[0]}', color, cStyles()[0])
+        )
+
+    ppwide(f'Utilities Function / {rName} / cur_dir()')
+    ppjson(cur_dir())
+    file = cur_dir()['File']
+
+    LOGLEVEL = cur_level
+    ppwide(f'### Utilities Function / {rName} / AST')
+    ast = AST(file)
+    ast.print_info()
+    
+    print()
+    td = 'days=5 )'
+    spc = 13
+    sspace = len('get_tdelta(')*' '
+    ppwide(f'### Utilities Function / {rName} / Date & Time')
+    print(sspace, incolor(lspace('get_dt()', len(td)+spc+2),'iYellow'), ':', get_dt() )
+    print(sspace, incolor(lspace('get_dtutc()', len(td)+spc+2),'iYellow'), ':', get_dtutc() )
+    print(sspace, incolor(lspace('iso8601Time()', len(td)+spc+2),'iYellow'), ':', iso8601Time() )
+
+    print()
+    ppwide(f'### Utilities Function / {rName} / Time Delta')
+    msg = 'get_dt()'
+    try:
+        now_date = get_dt()
+        new_date = get_tdelta(now_date, days=5) # type: ignore
+        print('get_tdelta(', lspace(msg, spc)+',', td, ':', new_date)
+    except Exception as err:
+        print(msg, 'error:', err)
+    
+    msg = 'get_dtutc()'   
+    try:
+        now_date = get_dtutc()
+        new_date = get_tdelta(now_date, days=5) # type: ignore
+        print('get_tdelta(', lspace(msg, spc)+',', td, ':', new_date)
+    except Exception as err:
+        print(msg, 'error:', err)
+    
+    msg = 'iso8601Time()'
+    try:
+        now_date = iso8601Time()
+        new_date = get_tdelta(now_date, days=5) # type: ignore
+        print('get_tdelta(', lspace(msg, spc)+',', td, ':', new_date)
+    except Exception as err:
+        print(msg, 'error:', err)
+    
+    print()
+    ppwide(f'### Utilities Function / {rName} / Rich Color')
+
+    # console.rule("[bold red]Chapter 1")
+    # console.print(locals())
+    # aligns = [ 'left', 'center', 'right' ]
+    # align = aligns[0]
+    # types = [ 'blink', 'bold', 'italic', 'underline' ]
+    # for type in types:
+    #     for i, color in enumerate(colors()):
+    #         if color[0:1] != 'i':
+    #             if i == 5 or i == 13: color = 'dodger_blue1'
+    #         else:
+    #             color = 'bright_'+color[1:]
+    #         if 'Gray' in color: color = color.replace('Gray', 'Black')
+    #         i += 1
+    #         color = color.lower().strip()
+    #         console.rule(f"[{type} {color}]Chapter {i} {type } {color.title()}" ,align=align)
+
+    # for c in range(0,255):
+    #     if c == 4 or c == 12: c = 33
+    #     console.print(f"{lspace(c,3)}. You can use style with value of any: color({c})", style=f'color({c})')
+
+    for color in colors():
+        console.print(rColor(f'You can use style with value of many colors like {color}', color))
+
+    if not (args.get('skip_vars') or args.get('skip_local')):
+        lVars = locals()
+        print()
+        ppwide(f'### Utilities Function / {rName} / Locals ({len(lVars)})')
+        var = i = row = None
+        for i,var in enumerate(lVars):
+            i += 1
+            row = lspace(i, 5)
+            print(f'{IND_SPC}{row}. Local:', var, get_type(var), len(var))
+
+    if not (args.get('skip_vars') or args.get('skip_global')):
+        gVars = globals()
+        print()
+        ppwide(f'### Utilities Function / {rName} / Globals ({len(gVars)})')
+        for i,var in enumerate(gVars):
+            i += 1
+            row = lspace(i, 5)
+            print(f'{IND_SPC}{row}. Global:', var, get_type(var), len(var))
+
+    ppwide(f'### Utilities Function / {rName} / Virtual Environment')
+    print('Is venv activated?   ', isVenv())
+    print('Is local environment?', isLocal())
+'''
+    243 gray
+    227 yellow
+    196 red 
+
+❌ cross_mark                                            
+❎ cross_mark_button  
+❗ exclamation  
+⛔ no_entry     
+❓ question                                              
+✅ white_check_mark
+
+
+
+
+'''
