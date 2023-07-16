@@ -22,6 +22,8 @@ from colorama import Style
 from datetime import date, datetime, timezone, timedelta
 from inspect import getframeinfo, stack
 from rich.console import Console
+
+#### Initilize
 console = Console()
 
 colorama_init()
@@ -40,6 +42,7 @@ IND_SPC = ' '*INDENT
 TO_LEN = 90
 REP = '#'
 
+#### Log Mangement
 bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
 bLevel    = LOGLEVEL
 bTrace    = LOGLEVEL in [ 'TRACE' ]
@@ -57,6 +60,18 @@ def log_levels():
          'WARNING',
          'ERROR',
          'CRITICAL',
+    ]
+
+def log_functions():
+    return [
+        'trace', 
+        'debug', 
+        'info', 
+        'success', 
+        'warning', 
+        'error', 
+        'iAbort', 
+        'sysExit',
     ]
 
 def trace(*args, **kwargs): 
@@ -127,7 +142,7 @@ def isLocal(): return 'bamdad' in cur_dir()['Path']
 def get_host_data(): return {'fqdn': '0.0.0.0'}
 
 
-# Folder Management
+#### Folder Management
 def cur_dir():
     caller_frame = inspect.stack()[1]
     file = caller_frame.filename
@@ -173,7 +188,7 @@ def rm_empty_folder(path):
 def uni_path(path=''): 
     return path.replace('\\','/').replace('/./','/')
 
-# Print util
+#### Print util
 def rspace(string, width=3):
     return str(string) + ' '*(width-len(str(string))) if len(str(string)) < width else str(string)
 
@@ -292,7 +307,7 @@ def incolor(string, color, cStyle='Normal'):
    
     if isTrace():
         caller = getframeinfo(stack()[1][0])
-        if caller.function not in ['trace', 'debug', 'info', 'success', 'warning', 'error', 'iAbort', 'sysExit']:
+        if caller.function not in log_functions():
             iStyle = getattr(Style, 'NORMAL')
             iPaint = getattr(Fore, 'YELLOW')
             trace_log = {
@@ -451,6 +466,7 @@ def get_yaml(my_file: str):
         return ''
 
 class NoAliasDumper(yaml.SafeDumper):
+    '''Yaml Safe dupmer class'''
     def ignore_aliases(self, data):
         return True
     
@@ -483,7 +499,7 @@ def printll(char: str, **kwargs) -> None:
     print()
     printl(char, **kwargs)
 
-# Data Management
+#### Data Management
 def get_uuid():
     return uuid.uuid4()
 
@@ -525,7 +541,13 @@ def format_aws_acc(acc):
         res += chars if not res else '-'+chars
     return res
 
-# Time, Cache & Session    
+def sort_dict(myDict={}):
+    myKeys = list(myDict.keys())
+    myKeys.sort()
+    res = {i: myDict[i] for i in myKeys}
+    return res
+
+#### Time, Cache & Session    
 def get_dt() -> str:
     return datetime.now().astimezone(tz=None).isoformat()
 
@@ -680,6 +702,7 @@ def get_session(profile='default'):
         pass
     return 
 
+#### Classes
 class MyIndex():
     """Auto index based on defined index level starting from zero
 
@@ -723,6 +746,10 @@ class MyIndex():
             MyIndex.set(1) Returns {n0}.{n1+1}
             MyIndex.set(2) Returns {n0}.{n1}.{n2+1}
         """
+        sTrace = True
+        caller = getframeinfo(stack()[1][0])
+        if caller.function not in log_functions():
+            sTrace = False
         trace(f'MyIndex.set({i})')
         # Init 
         old = []
@@ -732,8 +759,9 @@ class MyIndex():
         new = []
         for d in range(self.cDigits): new.append(self.digits[d])
 
-        trace(f'MyIndex.set({i}) Old', old)
-        trace(f'MyIndex.set({i}) New', new)
+        if isTrace() and sTrace:
+            trace(f'MyIndex.set({i}) Old', old)
+            trace(f'MyIndex.set({i}) New', new)
 
         # If there is gigits after self.digits[i-1] reset it to zero
         # example MyIndex.set(2) then MyIndex.set(1) then MyIndex.set(2) should be zero
@@ -742,24 +770,38 @@ class MyIndex():
                 trace('Reset Index', d, 'New', new[d], 'Old', old[d])
                 new[d] = 0
                 self.digits[d] = 0
-                trace('New', self.digits, 'Old', old, 'Reset')
+                if isTrace() and sTrace:
+                    trace('New', self.digits, 'Old', old, 'Reset')
 
         res = ''
         for d in range(self.cDigits):
-            trace(f'MyIndex.set({i})', f'digits[{d}]:', self.digits[d], 'res', f"'{res}'")
+            if isTrace() and sTrace:
+                trace(f'MyIndex.set({i})', f'digits[{d}]:', self.digits[d], 'res', f"'{res}'")
             if self.digits[d] > 0:
                 res = f'{res}.{self.digits[d]}' if res != '' else f'{self.digits[d]}'
-                trace(f'MyIndex.set({i})', f'digits[{d}]:', self.digits[d], 'res', f"'{res}'", 'outcome')
+                if isTrace() and sTrace:
+                    trace(f'MyIndex.set({i})', f'digits[{d}]:', self.digits[d], 'res', f"'{res}'", 'outcome')
         if self.space > 0: res = ' '*self.space + res
 
         return res if self.tab == 0 else ' '*self.tab*(i+1) + res
     
 class Timer:
+    '''Timer class to register excution duration & print summary
+    
+    Usage:
+        t = Timer()                 # Initialize Timer
+        t.set('Start Script A')     # Register time since init    
+        t.set('Start Script B')     # Register time since last register
+
+        t.print_table()             # Print Timer data table
+        took = t.took()             # Get Total Timer time
+    '''
     def __init__(self):
         self.ts = 0
         self.events = []
-        self.header = [ '#', 'Event','Took','Total' ]
+        self.header = ['#', 'Event', 'Took', 'Total']
         self.table = []
+        self.total = 0
 
     def get_ts(self):
         ts = datetime.timestamp(datetime.now()) # type: ignore
@@ -794,6 +836,7 @@ class Timer:
             'Took': took,
             'Total': total
         })
+        self.total = total
         self.table.append( [ row, char, took, total ] )
 
     def get_events(self):
@@ -830,7 +873,7 @@ class Timer:
         """Times are in ms, order=asc|desc"""
 
         # Get toal time
-        total = self._fmt_ts(self.events[-1]['Total']*1000, digits)
+        total = self._fmt_ts(self.total*1000, digits)
 
         # Get max len of Events
         maxEvent = 0
@@ -872,13 +915,11 @@ class Timer:
 
         # Print Total
         print('-'*hLine)
-        print(self._lspace('Total in ms', tLine), self._lspace(self.events[-1]['Total'], 12)) 
+        print(self._lspace('Total in ms', tLine), self._lspace(total, 12)) 
 
 
     def took(self):
-        if len(self.events) == 0:
-            return 0
-        return '%.3f' % self.events[-1]['Total']
+        return '%.3f' % self.total
 
 class AST:
     '''Abstract Syntax Tree 
@@ -995,19 +1036,22 @@ class DictErr:
         printll('Tags - Yaml')
         print(pyaml(tags))
 
-def get_args():
+#### Get Arguments
+def get_args(show_help = False):
     # https://docs.python.org/3/library/argparse.html
     file = cur_dir()['FileName']
     
     arg_desc = f'''\
 Utility Functions & Classes
-------------------------------------------------------------
+-------------------------------------------------------------------------------
 Utilty to manage cache, color, date, files, folders, logs, 
-    print, and time function with calsses for Timer and AST
-    for Abstract Syntax Tree.
+    print, and time function with calsses for:
+        - AST (Abstract Syntax Tree - List Functions, Classes & Methods)
+        - MyIndex (Auto index based on defined index level starting from zero)
+        - Timer (Timer class to register excution duration & print summary)
+        - NoAliasDumper (Yaml safe dumper class)
 
-Demo all:
-    python ./{file} -cglot
+demo: {file} -cglot
 '''
     epilog = '''\
 GitHub: https://github.com/FMI-Test/api
@@ -1032,20 +1076,27 @@ GitHub: https://github.com/FMI-Test/api
     parser.add_argument('-o', '--show-log', action='store_true', help='show log levels. Default is skip')
     parser.add_argument('-t', '--show-timer', action='store_true', help='show Timer Asc & Desc Demo. Default is skip')
 
-    return vars(parser.parse_args())
+    if show_help: parser.print_help()
 
-def demo_locals(lVars):
+    res = parser.parse_args()
+
+    return vars(res)
+
+#### Demo Functions
+def demo_locals(lVars, sorted=True):
+    if sorted: lVars = sort_dict(lVars)
     var = i = row = None
     for i,var in enumerate(lVars):
         i += 1
         row = lspace(i, 5)
-        print(f'{IND_SPC}{row}. Local:', var, get_type(var), len(var))
+        print(f"{IND_SPC}{row}. {incolor('Local', 'iBlue')}: {incolor(var,'iYellow')} {incolor(get_type(var), 'iGreen')}:{len(var)}")
 
-def demo_globals(gVars):
+def demo_globals(gVars, sorted=True):
+    if sorted: gVars = sort_dict(gVars)
     for i,var in enumerate(gVars):
         i += 1
         row = lspace(i, 5)
-        print(f'{IND_SPC}{row}. Global:', var, get_type(var), len(var))
+        print(f"{IND_SPC}{row}. {incolor('Global', 'iCyan')}: {incolor(var,'iYellow')} {incolor(get_type(var), 'iGreen')}:{len(var)}")
 
 def demo_rich_color():
     console.rule("[bold red]Chapter 1")
@@ -1121,6 +1172,7 @@ if __name__ == '__main__':
             bError    = LOGLEVEL in [ 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
             bCritical = LOGLEVEL in [ 'CRITICAL', 'ERROR', 'WARN', 'WARNING', 'SUCCESS', 'INFO', 'DEBUG', 'TRACE' ]
 
+            print()
             summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Log / {level}')
             ppwide(summary[-1])
             UNITTEST_COLOR = incolor('UNITTEST', 'iGreen' if UNITTEST else 'iRed')
@@ -1136,6 +1188,7 @@ if __name__ == '__main__':
             iAbort(f'unittest')
             sysExit(f'unittest')
         timer.set('Logs Demo')
+        print()
 
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Colors')
     ppwide(summary[-1])
@@ -1149,22 +1202,24 @@ if __name__ == '__main__':
         )
     timer.set('Colors Demo')
 
+    print()
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / cur_dir()')
     ppwide(summary[-1])
     ppjson(cur_dir())
     file = cur_dir()['File']
 
     LOGLEVEL = cur_level
+    print()
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / AST')
     ppwide(summary[-1])
     ast = AST(file)
     ast.print_info()
     timer.set('AST Demo')
 
-    print()
     td = 'days=5 )'
     spc = 13
     sspace = len('get_tdelta(')*' '
+    print()
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Date & Time')
     ppwide(summary[-1])
     print(sspace, incolor(lspace('get_dt()', len(td)+spc+2),'iYellow'), ':', get_dt() )
@@ -1226,6 +1281,7 @@ if __name__ == '__main__':
         demo_globals(globals())
         timer.set('Demo Global Env Vars')
 
+    print()
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Virtual Environment')
     ppwide(summary[-1])
     print('Is venv activated?   ', isVenv())
@@ -1265,8 +1321,14 @@ if __name__ == '__main__':
             print(s.replace('### ','    '))
 
     print()
-    print(f'Usage: {sys.argv[0]} --help')
-
+    ppwide(f'### Utilities Function / {rName} / Terminal size')
+    tSize = os.get_terminal_size()
+    print('Terminal Lines:', tSize.lines)
+    print('Terminal Width:', tSize.columns)
+    
+    print()
+    ppwide(f'### Utilities Function / {rName} / Help')
+    get_args(show_help=True)
 
 '''
     243 gray
