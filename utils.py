@@ -21,6 +21,7 @@ from colorama import Fore
 from colorama import Style
 from datetime import date, datetime, timezone, timedelta
 from inspect import getframeinfo, stack
+from io import StringIO
 from rich.console import Console
 
 #### Initilize
@@ -76,43 +77,43 @@ def log_functions():
 
 def trace(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bTrace: print( incolor('TRACE:', 'iYellow'), 
+    if bTrace: print( iColor('TRACE:', 'iYellow'), 
                      f'File {caller.filename}, line {caller.lineno}', 
                      *args, file=sys.stderr, **kwargs )
 
 def debug(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bDebug: print( incolor('DEBUG:', 'iYellow'), 
+    if bDebug: print( iColor('DEBUG:', 'iYellow'), 
                      f'File {caller.filename}, line {caller.lineno}', 
                      *args, file=sys.stderr, **kwargs )
 
 def info(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bInfo: print( incolor('INFO:', 'iGreen'), 
+    if bInfo: print( iColor('INFO:', 'iGreen'), 
                     f'File {caller.filename}, line {caller.lineno}', 
                     *args, file=sys.stderr, **kwargs )
 
 def success(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bInfo: print(incolor('SUCCESS:', 'iGreen'), 
+    if bInfo: print(iColor('SUCCESS:', 'iGreen'), 
                     f'File {caller.filename}, line {caller.lineno}', 
                     *args, file=sys.stderr, **kwargs )
 
 def warning(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bWarning: print( incolor('WARNING:', 'iRed'), 
+    if bWarning: print( iColor('WARNING:', 'iRed'), 
                         f'File {caller.filename}, line {caller.lineno}', 
                         *args, file=sys.stderr, **kwargs )
 
 def error(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bError: print( incolor('ERROR:', 'iRed'), 
+    if bError: print( iColor('ERROR:', 'iRed'), 
                      f'File {caller.filename}, line {caller.lineno}', 
                      *args, file=sys.stderr, **kwargs )
 
 def iAbort(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bCritical: print( incolor('ABORT:', 'iRed'), 
+    if bCritical: print( iColor('ABORT:', 'iRed'), 
                         f'File {caller.filename}, line {caller.lineno}', 
                         *args, file=sys.stderr, **kwargs )
     if UNITTEST: return 
@@ -120,11 +121,16 @@ def iAbort(*args, **kwargs):
 
 def sysExit(*args, **kwargs): 
     caller = getframeinfo(stack()[1][0])
-    if bCritical: print( incolor('EXIT:', 'iGreen'), 
+    if bCritical: print( iColor('EXIT:', 'iGreen'), 
                         f'File {caller.filename}, line {caller.lineno}', 
                         *args, file=sys.stderr, **kwargs )
     if UNITTEST: return 
     sys.exit(0)
+
+def get_caller_lineno():
+    '''Returns the caller line number'''
+    frame, _, lineno, _, _, _ = inspect.stack()[1]
+    return lineno
 
 def isDebug(): return bDebug
 def isTrace(): return bTrace
@@ -189,14 +195,24 @@ def uni_path(path=''):
     return path.replace('\\','/').replace('/./','/')
 
 #### Print util
-def rspace(string, width=3):
-    return str(string) + ' '*(width-len(str(string))) if len(str(string)) < width else str(string)
+def cspace(string, width=3, trunk=False):
+    '''Returns center aligned string to width, trunk cuts extra chars after width'''
+    if len(str(string)) > width and trunk: return str(string)[:(width-3)]+'...'
+    return str(string).center(width) if len(str(string)) <= width else str(string)
 
-def lspace(string, width=3):
+def lspace(string, width=3, trunk=False):
+    if len(str(string)) > width and trunk: return str(string)[:(width-3)]+'...'
+    '''Returns left aligned string to width, trunk cuts extra chars after width'''
     return  ' '*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
 
 def ndigits(string, width=3):
+    '''Returns zero leading string or num'''
     return  '0'*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
+
+def rspace(string, width=3, trunk=False):
+    if len(str(string)) > width and trunk: return str(string)[:(width-3)]+'...'
+    '''Returns right aligned string to width, trunk cuts extra chars after width'''
+    return str(string) + ' '*(width-len(str(string))) if len(str(string)) < width else str(string)
 
 def progress_print(counter=8, indent=8, limit=88, char='.'):
     if counter == indent: sys.stdout.write(' '*indent)
@@ -214,10 +230,6 @@ def ppwide(string=REP, rep=REP, width=TO_LEN):
 
 def to_space(string, width=3):
     return  ' '*(width-len(str(string))) + str(string) if len(str(string)) < width else str(string)
-
-def to_size(num: int | str, spc: int = NUM_SPC) -> str:
-    '''Returns string with leading empty space to desired lenght'''
-    return ' '*(spc-len(str(num)))+str(num) 
 
 def to_len(char: str, **kwargs) -> str:
     '''Returns string followed by a space and dashed to desired space
@@ -280,9 +292,22 @@ def cStyles():
         'BRIGHT',
     ]
 
-def incolor(string, color, cStyle='Normal'):
-    # Do not use log like trace or error here since it causes infinite loop
+def iColor(string:str | int, color:str, cStyle:str='Normal'):
+    '''Returns color formated string to use in print()
+
+    Args:
+        string (str | int): input string
+        color (str): one of 'Black' 'Gray' 'Red' 'Green' 'Yellow' 'Blue' 'Magenta' 'Cyan' 'White' 'iBlack' 'iGray' 'iRed' 'iGreen' 'iYellow' 'iBlue' 'iMagenta' 'iCyan' 'iWhite'
+        cStyle (str): one of 'DIM' 'NORMAL' 'BRIGHT'. Default 'NORMAL' 
+
+    Caution:
+        Do not use log like trace or error here since it causes infinite loop
+    '''
     if COLORED is None: return string
+
+    iLocals = locals()
+    ln = get_caller_lineno()-14 # go back to the function name
+    string = str(string)
 
     cTitle = color.title()
     if cTitle[0:1] == 'I': cTitle = color[0:1].lower()+color[1:].title()
@@ -298,15 +323,17 @@ def incolor(string, color, cStyle='Normal'):
             paint = getattr(Fore, sColor)
     elif cTitle in colors():
         paint = getattr(Fore, cTitle.upper())
-
-    sString = 'NORMAL'
+    
     styles = [ 'DIM', 'NORMAL', 'BRIGHT' ]
     if cStyle.upper() in styles: 
         sString = cStyle.title()
-        cStyle = getattr(Style, cStyle.upper())
+    else:
+        sString = 'NORMAL' # set to default for invalid entry
+    cStyle = getattr(Style, cStyle.upper())
    
     if isTrace():
         caller = getframeinfo(stack()[1][0])
+        this = inspect.stack()[0][3]
         if caller.function not in log_functions():
             iStyle = getattr(Style, 'NORMAL')
             iPaint = getattr(Fore, 'YELLOW')
@@ -315,16 +342,35 @@ def incolor(string, color, cStyle='Normal'):
                 'cTitle': cTitle,
                 'sColor': sColor,
                 'cStyle': sString,
+                'paint': paint,
+                'string': string,
+                'nc': nc,
             }
             print(f'{iPaint}{iStyle}TRACE:{nc} File {caller.filename}, line {caller.lineno}', file=sys.stderr)
-            print(' '*6, trace_log, file=sys.stderr)
+            print(' '*6, f'1. Calling line {ln}: {this}({iLocals})', file=sys.stderr)
+            print(' '*6, f'2. Process: {trace_log}', file=sys.stderr)
+            print(' '*6, f'3. Returns: {paint}{cStyle}{string}{nc}', file=sys.stderr)
 
     if paint:
         return f"{paint}{cStyle}{string}{nc}"
     
     return string
 
+def incolor(string, color, cStyle='Normal'):
+    '''Identical to iColor() for backward compatiblity'''
+    return incolor(string, color, cStyle='Normal')
+
+def triStateColor(string, cond=None):
+    '''Return string in iGreen, iRed or iYellow if cond is True, False or else'''
+    if cond == True:
+        return iColor(string, 'iGreen')
+    if cond == False:
+        return iColor(string, 'iRed')
+    
+    return iColor(string, 'iYellow')
+
 def rColor(string, color, cStyle=''):
+    '''Returns rich color only usable with console.print()'''
     if COLORED is None: return string
 
     cTitle = color.title()
@@ -490,7 +536,6 @@ def pyaml(data, indent: int=INDENT) -> str:
 def ppjson(data): print(pjson(data))
 def ppyaml(data): print(pyaml(data))
 
-
 def printl(char: str, **kwargs) -> None:
     print(to_len(char, **kwargs))
 
@@ -530,9 +575,6 @@ def find_between(char, left='(', right=')'):
     except Exception as err:
         return char
     
-def get_type(var):
-    return find_between(type(var), left="'", right="'") # type: ignore
-
 def format_aws_acc(acc):
     acc = str(acc)
     res = ''
@@ -702,6 +744,30 @@ def get_session(profile='default'):
         pass
     return 
 
+def get_globals(sortit=True):
+    iVars = globals()
+    if sortit: iVars = sort_dict(iVars)
+    return iVars
+
+def types_report(iVars=[],sortit=True, echo=True):
+    '''Returns variables & prints its info from iVars by lookup globals()'''
+    res = []
+    if sortit: iVars.sort()
+    for i,var in enumerate(iVars):
+        i += 1
+        row = lspace(i, 5)
+        tStr = find_between(type(globals()[var]), left="'", right="'")
+        iVar = f"'{globals()[var]}'" if tStr == 'str' else globals()[var]
+        if echo:
+            print(f"{IND_SPC}{row}. {iColor(var,'iYellow')}: {iColor(type(globals()[var]), 'iGreen')} = {iColor(iVar,'iCyan')}")
+        res.append({
+            'Name': var,
+            'Type': type(globals()[var]),
+            'TypeString': tStr,
+        })
+
+    return res
+
 #### Classes
 class MyIndex():
     """Auto index based on defined index level starting from zero
@@ -861,19 +927,12 @@ class Timer:
         return float(format(ts, f'.{digits}f'))
 
     def event_process(self, digits=3):
-        total = self._fmt_ts(self.events[-1]['Total']*1000, digits)
-
         for i, event in enumerate(self.events):
-            event['Took'] = self._fmt_ts(event['Took']*1000, digits)
-            event['Total'] = self._fmt_ts(event['Total']*1000, digits)
-            tPercent = event['Took']/total if total > 0 else 0
+            tPercent = event['Took']/self.total if self.total > 0 else 0
             self.events[i]['Percent'] = self._fmt_ts(tPercent*100, 2)
 
     def print_table(self, order=None, digits=3):
-        """Times are in ms, order=asc|desc"""
-
-        # Get toal time
-        total = self._fmt_ts(self.total*1000, digits)
+        '''Times are in ms, order=asc|desc'''
 
         # Get max len of Events
         maxEvent = 0
@@ -898,7 +957,7 @@ class Timer:
         # Process Events Once
         if len(self.events) > 0 and 'Percent' not in self.events[0]:
             self.event_process()
-
+        self.event_process()
         if order and order.lower() == 'asc':
             self.events.sort(key=operator.itemgetter('Percent'), reverse=True)
 
@@ -908,13 +967,17 @@ class Timer:
         # Print Events
         for i, event in enumerate(self.events):
             print(self._lspace(event['#'], lenCount), end=' ')
+            # Convert to ms
+            iTook = self._fmt_ts(event['Took']*1000, digits)
+            iTotal = self._fmt_ts(event['Took']*1000, digits)
             print(self._rspace(event['Event'], maxEvent), end=' ')
-            print(self._lspace('{:.3f}'.format(event['Took']), 12), end=' ') 
-            print(self._lspace('{:.3f}'.format(event['Total']), 12), end=' ')
-            print(self._lspace('{:.2f}'.format(event['Percent'])+'%', 9))
+            print(self._lspace('{:.3f}'.format(iTook), 12), end=' ') 
+            print(self._lspace('{:.3f}'.format(iTotal), 12), end=' ')
+            print(self._lspace('{:.2f}'.format(event['Percent']), 9)+'%')
 
         # Print Total
         print('-'*hLine)
+        total = self._fmt_ts(self.total*1000, digits)
         print(self._lspace('Total in ms', tLine), self._lspace(total, 12)) 
 
 
@@ -1036,67 +1099,50 @@ class DictErr:
         printll('Tags - Yaml')
         print(pyaml(tags))
 
-#### Get Arguments
-def get_args(show_help = False):
-    # https://docs.python.org/3/library/argparse.html
-    file = cur_dir()['FileName']
-    
-    arg_desc = f'''\
-Utility Functions & Classes
--------------------------------------------------------------------------------
-Utilty to manage cache, color, date, files, folders, logs, 
-    print, and time function with calsses for:
-        - AST (Abstract Syntax Tree - List Functions, Classes & Methods)
-        - MyIndex (Auto index based on defined index level starting from zero)
-        - Timer (Timer class to register excution duration & print summary)
-        - NoAliasDumper (Yaml safe dumper class)
-
-demo: {file} -cglot
-'''
-    epilog = '''\
-GitHub: https://github.com/FMI-Test/api
-'''
-    parser = argparse.ArgumentParser(formatter_class = argparse.RawDescriptionHelpFormatter,
-                                     description= arg_desc,
-                                     epilog = epilog)
-    '''
-    parser.add_argument('filename', type=str,                       # optional positional argument
-                         help='Get filename')
-    parser.add_argument('path', type=str, required=True,            # required positional argument
-                         help='Get filename')
-    parser.add_argument('-c', '--count' type=int,                   # option value
-                         help='Get count') 
-    parser.add_argument('-s', '--skip-vars', action='store_true',   # on/off flag
-                         help='skip vars')
-    '''
-
-    parser.add_argument('-c', '--show-color', action='store_true', help='show colors range. Default is skip')
-    parser.add_argument('-g', '--show-global', action='store_true', help='show global env vars. Default is skip')
-    parser.add_argument('-l', '--show-local', action='store_true', help='show local env vars. Default is skip')
-    parser.add_argument('-o', '--show-log', action='store_true', help='show log levels. Default is skip')
-    parser.add_argument('-t', '--show-timer', action='store_true', help='show Timer Asc & Desc Demo. Default is skip')
-
-    if show_help: parser.print_help()
-
-    res = parser.parse_args()
-
-    return vars(res)
-
 #### Demo Functions
-def demo_locals(lVars, sorted=True):
-    if sorted: lVars = sort_dict(lVars)
-    var = i = row = None
-    for i,var in enumerate(lVars):
-        i += 1
-        row = lspace(i, 5)
-        print(f"{IND_SPC}{row}. {incolor('Local', 'iBlue')}: {incolor(var,'iYellow')} {incolor(get_type(var), 'iGreen')}:{len(var)}")
+def demo_alignment():
+    aCount = MyIndex(2)
+    aWidth = 50
+    aMsgs = [
+        'Sed etincidunt neque quaerat adipisci neque velit dolore.',
+        'Neque ipsum non quisquam ipsum sed.',
+    ]
+    aRange = 5
+    for i in range(aRange):
+        aMsg = aMsgs[i] if i < len(aMsgs) else lorem.sentence() 
+        aStat = triStateColor(f'{len(aMsg)}/{aWidth}', len(aMsg) <= aWidth)
+        print(f" {aCount.set(0)}. Sentence is: '{aMsg}', Width: {aStat}, Max: {aWidth}")
+        print(f"    {aCount.set(1)}. cspace: '{cspace(string=aMsg, width=aWidth, trunk=True)}'")
+        print(f"    {aCount.set(1)}. lspace: '{lspace(string=aMsg, width=aWidth, trunk=True)}'")
+        print(f"    {aCount.set(1)}. rspace: '{rspace(string=aMsg, width=aWidth, trunk=True)}'")
 
-def demo_globals(gVars, sorted=True):
-    if sorted: gVars = sort_dict(gVars)
-    for i,var in enumerate(gVars):
+def demo_locals(sortit=True):
+    var = row = iVars = iVar = isStr = None
+    i = 0
+    iVars = locals()
+    if sortit: iVars = sort_dict(iVars)
+    print(f"Local Variables for Function '{iColor(inspect.stack()[0][3], 'iYellow')}(sorted={sortit})'")
+    for i,var in enumerate(iVars):
         i += 1
         row = lspace(i, 5)
-        print(f"{IND_SPC}{row}. {incolor('Global', 'iCyan')}: {incolor(var,'iYellow')} {incolor(get_type(var), 'iGreen')}:{len(var)}")
+        tStr = find_between(type(locals()[var]), left="'", right="'")
+        iVar = f"'{locals()[var]}'" if tStr == 'str' else locals()[var]
+        print(f"{IND_SPC}{row}. {iColor('Local', 'iBlue')}: {iColor(var,'iYellow')}: {iColor(type(locals()[var]), 'iGreen')} = {iColor(iVar,'iCyan')}")
+    print(f"{iColor('Notice:', 'iYellow')} Each 'variable' 'type' and 'value' are valid for point in time of collecting the data, and they may change during execution.")
+
+def demo_globals(sortit=True):
+    var = row = iVars = iVar = isStr = None
+    i = 0
+    iVars = globals()
+    if sortit: iVars = sort_dict(iVars)
+    print(f"Global Variables for Environemt")
+    for i,var in enumerate(iVars):
+        i += 1
+        row = lspace(i, 5)
+        tStr = find_between(type(globals()[var]), left="'", right="'")
+        iVar = f"'{globals()[var]}'" if tStr == 'str' else globals()[var]
+        print(f"{IND_SPC}{row}. {iColor('Global', 'iCyan')}: {iColor(var,'iYellow')}: {iColor(type(globals()[var]), 'iGreen')} = {iColor(iVar,'iCyan')}")
+    print(f"{iColor('Notice:', 'iYellow')} Each 'variable' 'type' and 'value' are valid for point in time of collecting the data, and they will change during execution.")
 
 def demo_rich_color():
     console.rule("[bold red]Chapter 1")
@@ -1143,13 +1189,61 @@ def demo_MyIndex(digits=4, space=2, tab=0):
     print(f'{mi.set(3)}. {lorem.sentence()}')
     print(f'{mi.set(3)}. {lorem.sentence()}')
 
+#### Get Arguments
+def get_args(show_help = False):
+    # https://docs.python.org/3/library/argparse.html
+    file = cur_dir()['FileName']
+    
+    arg_desc = f'''\
+Utility Functions & Classes
+-------------------------------------------------------------------------------
+Utilty to manage cache, color, date, files, folders, logs, 
+    print, and time function with calsses for:
+        - AST (Abstract Syntax Tree - List Functions, Classes & Methods)
+        - MyIndex (Auto index based on defined index level starting from zero)
+        - Timer (Timer class to register excution duration & print summary)
+        - NoAliasDumper (Yaml safe dumper class)
+
+default: skip is default for all options which start with --show
+'''
+    epilog = '''\
+GitHub: https://github.com/FMI-Test/api
+'''
+    parser = argparse.ArgumentParser(formatter_class = argparse.RawDescriptionHelpFormatter,
+                                     description= arg_desc,
+                                     epilog = epilog)
+    '''
+    parser.add_argument('filename', type=str,                       # optional positional argument
+                         help='Get filename')
+    parser.add_argument('path', type=str, required=True,            # required positional argument
+                         help='Get filename')
+    parser.add_argument('-c', '--count' type=int,                   # option value
+                         help='Get count') 
+    parser.add_argument('-s', '--skip-vars', action='store_true',   # on/off flag
+                         help='skip vars')
+    '''
+
+    parser.add_argument('-c', '--show-color', action='store_true', help='show colors range demo')
+    parser.add_argument('-d', '--show-diff', action='store_true', help='show globals variables diff before & after demo')
+    parser.add_argument('-g', '--show-global', action='store_true', help='show global env vars demo')
+    parser.add_argument('-j', '--show-just', action='store_true', help='show text alignement demo')
+    parser.add_argument('-l', '--show-local', action='store_true', help='show local env vars demo')
+    parser.add_argument('-o', '--show-log', action='store_true', help='show log levels demo')
+    parser.add_argument('-t', '--show-timer', action='store_true', help='show Timer Asc & Desc Demo')
+
+    if show_help: parser.print_help()
+
+    res = parser.parse_args()
+
+    return vars(res)
+
 if __name__ == '__main__':
+    gVarsStart = get_globals()
     args = get_args()
 
     mi = MyIndex(digits=3)
     summary = []
     timer = Timer()
-    timer.set('Demo Begin')
 
     UNITTEST = True
     rName = cur_file().title()
@@ -1175,10 +1269,11 @@ if __name__ == '__main__':
             print()
             summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Log / {level}')
             ppwide(summary[-1])
-            UNITTEST_COLOR = incolor('UNITTEST', 'iGreen' if UNITTEST else 'iRed')
-            isDebugColor = incolor(f'isDebug():{isDebug()}','iGreen' if isDebug() else 'iRed')
-            isTraceColor = incolor(f'isTrace():{isTrace()}', 'iGreen' if isTrace() else 'iRed')
-            print(f"{UNITTEST_COLOR}, {incolor(whichLog(), 'iYellow')}, {isDebugColor}, {isTraceColor}")
+            uColor = triStateColor('UNITTEST', UNITTEST)
+            wColor = iColor(whichLog(), 'iYellow')
+            dColor = triStateColor(f'isDebug():{isDebug()}', isDebug())
+            tColor = triStateColor(f'isTrace():{isTrace()}', isTrace())
+            print(f"{uColor}, {wColor}, {dColor}, {tColor}")
             trace(f'unittest')
             debug(f'unittest')
             info(f'unittest')
@@ -1192,13 +1287,31 @@ if __name__ == '__main__':
 
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Colors')
     ppwide(summary[-1])
-    for color in colors():
-        iFunc = rspace(f'incolor( {color} )', 20)
+    iVars = iColor("string, color, cStyle='NORMAL'",'iCyan')
+    print(f"Demo of {iColor('iColor', 'iYellow')}( {iVars} )")
+    def max_len(iVars=[]):
+        res = 0
+        for var in iVars:
+            res = max([len(var), res])
+        return res
+    
+    cIndex = MyIndex(digits=3, space=2)
+    maxLen = max_len(colors())
+    print(' '.ljust(3+1), 
+          'Color'.ljust(maxLen), 
+          ("cStyle='"+cStyles()[0]+"'").ljust(25), 
+          ("cStyle='"+cStyles()[1]+"'").ljust(25), 
+          ("cStyle='"+cStyles()[2]+"'").ljust(25)
+          )
+    print('-'*90)
+    for i, color in enumerate(colors()):
+        i += 1
+        iStr = lspace(i, 3)
         print(
-            iFunc, 
-            incolor(f'Unittest for {color} {cStyles()[1]}', color, cStyles()[1]),
-            incolor(f'{cStyles()[2]}', color, cStyles()[2]), 
-            incolor(f'{cStyles()[0]}', color, cStyles()[0])
+            f'{iStr}. {color.ljust(maxLen)}', 
+            iColor(f'This is {cStyles()[0]} {color}'.ljust(25), color, cStyles()[0]), 
+            iColor(f'This is {cStyles()[1]} {color}'.ljust(25), color, cStyles()[1]), 
+            iColor(f'This is {cStyles()[2]} {color}', color, cStyles()[2])
         )
     timer.set('Colors Demo')
 
@@ -1222,9 +1335,9 @@ if __name__ == '__main__':
     print()
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Date & Time')
     ppwide(summary[-1])
-    print(sspace, incolor(lspace('get_dt()', len(td)+spc+2),'iYellow'), ':', get_dt() )
-    print(sspace, incolor(lspace('get_dtutc()', len(td)+spc+2),'iYellow'), ':', get_dtutc() )
-    print(sspace, incolor(lspace('iso8601Time()', len(td)+spc+2),'iYellow'), ':', iso8601Time() )
+    print(sspace, iColor(lspace('get_dt()', len(td)+spc+2),'iYellow'), ':', get_dt() )
+    print(sspace, iColor(lspace('get_dtutc()', len(td)+spc+2),'iYellow'), ':', get_dtutc() )
+    print(sspace, iColor(lspace('iso8601Time()', len(td)+spc+2),'iYellow'), ':', iso8601Time() )
     timer.set('Demo Date & Time')
 
     print()
@@ -1269,16 +1382,16 @@ if __name__ == '__main__':
 
     if args.get('show_local'):
         print()
-        summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Locals ({len(locals())})')
+        summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Local Variables ')
         ppwide(summary[-1])
-        demo_locals(locals())
+        demo_locals()
         timer.set('Demo Local Env Vars')
 
     if args.get('show_global'):
         print()
-        summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Globals ({len(globals())})')
+        summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Global Variables ({len(globals())})')
         ppwide(summary[-1])
-        demo_globals(globals())
+        demo_globals()
         timer.set('Demo Global Env Vars')
 
     print()
@@ -1292,13 +1405,27 @@ if __name__ == '__main__':
     summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / MyIndex 4 Levels & Tab 2 Demo')
     ppwide(summary[-1])
     demo_MyIndex(digits=4, space=2, tab=2)
-    timer.set('Demo  MyIndex 4 Levels Demo')
+    timer.set('Demo MyIndex 4 Levels Demo')
 
-    timer.set('Demo End')
+    # Text Alignment Demo
+    if args.get('show_just'):
+        print()
+        summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Text Alignment Demo')
+        ppwide(summary[-1])
+        demo_alignment()
+        timer.set('Demo Text Alignment')
 
     print()
-    summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Timer Demo')
+    summary.append(f'### {mi.set(0)}. Utilities Function / {rName} / Timer Demo - Chronological')
     ppwide(summary[-1])
+    # Prevent output print
+    buffer = StringIO()
+    sys.stdout = buffer
+    timer.print_table()
+    # skipped_print = buffer.getvalue() # store skipped print
+    # Restore output print
+    sys.stdout = sys.__stdout__
+    timer.set('Demo Timer')
     timer.print_table()
 
     if args.get('show_timer'):
@@ -1325,12 +1452,23 @@ if __name__ == '__main__':
     tSize = os.get_terminal_size()
     print('Terminal Lines:', tSize.lines)
     print('Terminal Width:', tSize.columns)
+
+    if args.get('show_diff'):
+        gVarsEnd = get_globals()
+        print()
+        ppwide(f'### Utilities Function / {rName} / Had {len(gVarsStart)} Global Vars, Now Has {len(gVarsEnd)}')
+        gDiff = []
+        for var in gVarsEnd.keys():
+            if var not in gVarsStart and var != 'gVarsStart':
+                gDiff.append(var)
+        gDiffDetail = types_report(gDiff, sortit=True, echo=True)
     
     print()
     ppwide(f'### Utilities Function / {rName} / Help')
     get_args(show_help=True)
 
-'''
+
+    '''
     243 gray
     227 yellow
     196 red 
