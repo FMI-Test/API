@@ -30,6 +30,8 @@ pip install --upgrade pip
 # deactivate venv
 deactivate
 
+# Check System aliases
+alias
 ```
 # Versions
 pip freeze | egrep 'Flask|flask|Werk|its|Jinja|jmespath|MarkupSafe|virtual|util|py|Py' 

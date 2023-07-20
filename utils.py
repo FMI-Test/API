@@ -891,8 +891,8 @@ class Timer:
         if len(self.events) == 0:
             took = total = 0 
         else:
-            took  = ts-self.events[-1]['TimeStamp']
-            total = ts-self.events[0]['TimeStamp']
+            took  = ts - self.events[-1]['TimeStamp']
+            total = ts - self.events[0]['TimeStamp']
         self.events.append({
             '#': row,
             'Event': char, 
@@ -954,22 +954,21 @@ class Timer:
         tLine = hLine-15-9-2-2
         print('-'*hLine)
 
-        # Process Events Once
-        if len(self.events) > 0 and 'Percent' not in self.events[0]:
-            self.event_process()
+        # Process Events
         self.event_process()
+        
         if order and order.lower() == 'asc':
-            self.events.sort(key=operator.itemgetter('Percent'), reverse=True)
+            self.events.sort(key=operator.itemgetter('Took'), reverse=True)
 
         if order and order.lower() == 'desc':
-            self.events.sort(key=operator.itemgetter('Percent'), reverse=False)
+            self.events.sort(key=operator.itemgetter('Took'), reverse=False)
 
         # Print Events
         for i, event in enumerate(self.events):
             print(self._lspace(event['#'], lenCount), end=' ')
             # Convert to ms
             iTook = self._fmt_ts(event['Took']*1000, digits)
-            iTotal = self._fmt_ts(event['Took']*1000, digits)
+            iTotal = self._fmt_ts(event['Total']*1000, digits)
             print(self._rspace(event['Event'], maxEvent), end=' ')
             print(self._lspace('{:.3f}'.format(iTook), 12), end=' ') 
             print(self._lspace('{:.3f}'.format(iTotal), 12), end=' ')
