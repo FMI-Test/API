@@ -1,0 +1,14 @@
+# This is a TOML document
+
+title = "Config TOML for utils"
+
+CACHE_PATH = '__cache__'
+LOGLEVEL = 'WARNING'
+COLORED = ''
+UNITTEST = ''
+
+NUM_SPC = 4
+INDENT = 2
+IND_SPC = '  '
+TO_LEN = 90
+REP = '#'

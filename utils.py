@@ -12,7 +12,10 @@ import lorem
 import operator
 import os
 import platform
+import random
 import sys
+import textwrap
+import tomllib
 import uuid
 import yaml
 
@@ -32,16 +35,26 @@ if platform.system() == 'Windows':
     from colorama import just_fix_windows_console
     just_fix_windows_console()
 
-CACHE_PATH = os.environ.get('CACHE_PATH')
-LOGLEVEL = os.environ.get('LOGLEVEL', 'WARNING')
-COLORED = os.environ.get('COLORED')
-UNITTEST = False
+# Get Config
+CFG_UTILS = {}
+if os.path.isfile('config.toml'):
+    try:
+        with open('config.toml',"rb") as f:
+            CFG_UTILS = tomllib.load(f)
+    except Exception as err:
+        print("ERROR: Unable to load 'config.toml' will use Env Var and defaults")    
 
-NUM_SPC = 4
-INDENT = 2
-IND_SPC = ' '*INDENT
-TO_LEN = 90
-REP = '#'
+# Set Env Var or Config or Default
+CACHE_PATH = os.environ.get('CACHE_PATH', CFG_UTILS.get('CACHE_PATH'))
+LOGLEVEL = os.environ.get('LOGLEVEL', CFG_UTILS.get('LOGLEVEL', 'WARNING'))
+COLORED = os.environ.get('COLORED', CFG_UTILS.get('COLORED'))
+UNITTEST = os.environ.get('UNITTEST', CFG_UTILS.get('UNITTEST'))
+
+NUM_SPC = CFG_UTILS.get('NUM_SPC', 4)
+INDENT = CFG_UTILS.get('INDENT', 2)
+IND_SPC = CFG_UTILS.get('IND_SPC', ' '*INDENT)
+TO_LEN = CFG_UTILS.get('TO_LEN', 90)
+REP = CFG_UTILS.get('REP', '#')
 
 #### Log Mangement
 bLevel = bTrace = bDebug = bInfo = bWarning = bError = bCritical = True
@@ -245,7 +258,7 @@ def to_len(char: str, **kwargs) -> str:
         Returns string followed by a space and desired replication character to desired space
     '''
     rep = kwargs.get('rep', REP)
-    width = kwargs.get('to_len', TO_LEN)
+    width = kwargs.get('width', TO_LEN)
     spc = ' '
     if len(str(char)) == 1:
         rep = spc = char
@@ -531,7 +544,7 @@ def pjson(data, indent: int=INDENT) -> str:
 
 def pyaml(data, indent: int=INDENT) -> str:
     '''Returns yaml dump string of input'''
-    return yaml.dump(data, indent=INDENT, sort_keys=False, Dumper=NoAliasDumper)
+    return yaml.dump(data, indent=INDENT, Dumper=NoAliasDumper)
 
 def ppjson(data): print(pjson(data))
 def ppyaml(data): print(pyaml(data))
@@ -589,7 +602,7 @@ def sort_dict(myDict={}):
     res = {i: myDict[i] for i in myKeys}
     return res
 
-#### Time, Cache & Session    
+#### Date, Time, Cache & Session    
 def get_dt() -> str:
     return datetime.now().astimezone(tz=None).isoformat()
 
@@ -676,8 +689,16 @@ def get_ts():
 def fmt_ts(ts, digits=6):
     return float(format(ts, f'.{digits}f'))
 
+def rand(start=1, stop=1, step=1):
+    ''' usage: rand(start) or rand((start, stop[, step])'''
+    if stop == 1 and start != 1: stop = start   
+    return random.randrange(start=start, stop=stop, step=step)
+
 def took_ts(ts):
     return float(format(get_ts()-ts, '.6f'))
+
+def took_ts_ms(ts):
+    return float(format((get_ts()-ts)*1000, '.3f'))
 
 def took_ts_hms(ts):
     return str(timedelta(seconds=get_ts()-ts))
@@ -945,6 +966,8 @@ class Timer:
         lenCount += 2
 
         # Print Header
+        tWidth = lenCount+12+12+8 
+        if tWidth+maxEvent < 90: maxEvent = 80 - tWidth
         print(self._lspace('#', lenCount), end=' ')
         print(self._rspace('Event', maxEvent), end=' ')
         print(self._lspace('Took in ms', 12), end=' ') # len: 12+1+2 = 15 
@@ -1326,7 +1349,7 @@ if __name__ == '__main__':
     ppwide(summary[-1])
     ast = AST(file)
     ast.print_info()
-    timer.set('AST Demo')
+    timer.set('AST Demo - Abstract Syntax Tree')
 
     td = 'days=5 )'
     spc = 13
@@ -1462,11 +1485,60 @@ if __name__ == '__main__':
                 gDiff.append(var)
         gDiffDetail = types_report(gDiff, sortit=True, echo=True)
     
+    # https://docs.python.org/3/library/textwrap.html
+    ppwide(f'### Utilities Function / {rName} / textwrap')
+
+    pLink = 'https://docs.python.org/3/library/textwrap.html'
+    pText = 'The textwrap module provides some convenience functions, as well as TextWrapper, the class that does all the work. If you’re just wrapping or filling one or two text strings, the convenience functions should be good enough; otherwise, you should use an instance of TextWrapper for efficiency.'
+    pWidth = TO_LEN 
+    
+    pArr = textwrap.fill(pText, width=pWidth)
+    print(pArr)
+
+    print()
+    print(textwrap.fill(pText, width=pWidth, subsequent_indent='  '))
+
+    print()
+    print(textwrap.shorten(pText, width=pWidth))
+
+    iText = []
+    for i in range(10):
+        iText.append(lorem.sentence())
+
+    dLen = 60
+    dText = f"""
+        This is left indeneted text like help in -h argparser
+        {to_len('-', rep = '-', to_len=dLen)}
+
+        This is {rName} Demo for textwrap.dedent
+        {to_len('=', rep = '=', to_len=dLen)}
+            1. {textwrap.shorten(iText[0], dLen-8)}
+            2. {textwrap.shorten(iText[2], dLen-8)}
+            3. {textwrap.shorten(iText[3], dLen-8)}
+            4. {textwrap.shorten(iText[4], dLen-8)}
+            5. {textwrap.shorten(iText[5], dLen-8)}
+            6. {textwrap.shorten(iText[6], dLen-8)}
+            7. {textwrap.shorten(iText[7], dLen-8)}
+            8. {textwrap.shorten(iText[8], dLen-8)}
+            9. {textwrap.shorten(iText[9], dLen-8)}
+    """
+    print()
+    print(textwrap.dedent(dText))
+
+    print()
+    print(pLink)    
+
+    print()
+    ppwide(f'### Utilities Function / {rName} / Toml Config')
+    ppjson(CFG_UTILS)
+
+
+
     print()
     ppwide(f'### Utilities Function / {rName} / Help')
     get_args(show_help=True)
 
-
+    
     '''
     243 gray
     227 yellow
