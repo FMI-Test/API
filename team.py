@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+
 # app.py
 # https://github.com/aws-samples/aws-iam-temporary-elevated-access-broker/
 # blob/main/dynamodb-stream/dbstream.py
