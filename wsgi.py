@@ -1,9 +1,10 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 # wsgi.py 
 
 # Activate venv:
 # source ./venv/bin/activate
 
+from utils import *
 from app import * 
 
 if __name__ == "__main__":

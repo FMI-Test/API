@@ -1,3 +1,4 @@
+#!/usr/bin/env python
 
 import datetime
 
@@ -201,3 +202,10 @@ class CF:
                 ['DELETE_STACK', 'REVIEW_IN_PROGRESS', 'DELETE_IN_PROGRESS', 'DELETE_SKIPPED'],
             ],
         }
+
+        keys = []
+        for key in data:
+            keys.append(key)
+        
+        return data[keys[random.randint(0, len(keys) - 1)]]
+

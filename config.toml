@@ -1,14 +1,49 @@
-# This is a TOML document
+# Utils.py Config File
+# Top-down Configuration Order:
+#   1. Global Var
+#   2. Env Var 
+#   3. default from cconfig function
+#
+# https://docs.python.org/3/library/datetime.html#datetime.timezone
+# LOG_DT_FMT Examples:
+#   TZ       LOG_DT_FMT                     Datetime Value                
+#   -------------------------------------------------------------------------
+#   local    %d-%b-%Y %H:%M:%S              29-Oct-2023 11:07:02          
+#   utc      %d-%b-%Y %H:%M:%S              29-Oct-2023 18:07:02          
+#   local    %Y-%m-%d %H:%M:%S.%f           2023-10-29 11:07:02.739422    
+#   utc      %Y-%m-%d %H:%M:%S.%f           2023-10-29 18:07:02.739459    
+#   local    %a %d %b %Y, %I:%M%p           Sun 29 Oct 2023, 11:07AM      
+#   utc      %a %d %b %Y, %I:%M%p           Sun 29 Oct 2023, 06:07PM      
+#   local    %d-%b-%Y %H:%M:%S %Z           29-Oct-2023 11:07:02 PDT      
+#   utc      %d-%b-%Y %H:%M:%S %Z           29-Oct-2023 18:07:02 UTC      
+#   local    %d-%b-%Y %H:%M:%S.%f           29-Oct-2023 11:07:02.739422   
+#   utc      %d-%b-%Y %H:%M:%S.%f           29-Oct-2023 18:07:02.739459   
+#   local    %a %d %b %Y, %I:%M:%S %p       Sun 29 Oct 2023, 11:07:02 AM  
+#   utc      %a %d %b %Y, %I:%M:%S %p       Sun 29 Oct 2023, 06:07:02 PM  
+#   local    %a %d %b %Y, %I:%M:%S %p %Z    Sun 29 Oct 2023, 11:07:02 AM PDT
+#   utc      %a %d %b %Y, %I:%M:%S %p %Z    Sun 29 Oct 2023, 06:07:02 PM UTC
+#   local    %Y-%m-%d %H:%M:%S.%f%z         2023-10-29 11:07:02.739422-0700
+#   utc      %Y-%m-%d %H:%M:%S.%f%z         2023-10-29 18:07:02.739459+0000
 
-title = "Config TOML for utils"
 
+
+title = "TOML Config for utils"
+
+# Cache config
 CACHE_PATH = '__cache__'
-LOGLEVEL = 'WARNING'
-COLORED = ''
-UNITTEST = ''
 
-NUM_SPC = 4
+# Log config
+LOGLEVEL = 'WARNING'
+# LOG_CALLER = true
+# LOG_DT = true
+LOG_DT_FMT = '%d-%b-%Y %H:%M:%S %Z'
+LOG_META_COLOR = 'iGray'
+COLORED = true
+# UTC = true
+
+# Print config
 INDENT = 2
 IND_SPC = '  '
-TO_LEN = 90
-REP = '#'
+REP = '='
+LEAD = 3
+WIDTH = 90

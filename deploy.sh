@@ -107,9 +107,11 @@ function install_packages() {
 }
 
 function install_freezed_packages() {
-    c_header "Install Freezed Version in Virtual Environment" 
+    c_header "Install Freezed Version in Virtual Environment"
+    
     # freeze version
-    source /opt/slicer_agent/venv/bin/activate
+    source "/opt/slicer_agent/venv/bin/activate"
+
     cat > requirements.txt <<EOL
 aniso8601==8.0.0
 attrs =19.3.0

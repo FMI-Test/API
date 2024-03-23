@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 
 # app.py
 # https://github.com/aws-samples/aws-iam-temporary-elevated-access-broker/

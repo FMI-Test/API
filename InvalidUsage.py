@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
+
 # InvalidUsage.py
 
 from flask import jsonify

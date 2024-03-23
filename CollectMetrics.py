@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
+
 # CollectMetrics.py
 
 from datetime import timedelta, datetime
@@ -19,14 +20,13 @@ import time
 import uuid
 
 class CollectMetrics: 
-    def __init_( 
-            self,
-            metricsPath,
-            rulesFile,
-            LogSizeLimit = 1024 1024* 1024, # 100 MB size limit for metrics log 
-            prefix='gauge',
-            suffix=None,
-            ext=None
+    def __init__( self,
+                metricsPath,
+                rulesFile,
+                LogSizeLimit = 100 * 1024 * 1024, # 100 MB size limit for metrics log 
+                prefix='gauge',
+                suffix=None,
+                ext=None
             ):
         ts = time.time()
         today = datetime.datetime.fromtimestamp (float(ts)).strftime('%Y-%m-%d')
@@ -190,17 +190,17 @@ def processRule(self, rule, debug=False):
         print()
         print(('RULE NAME: '+rule['Name']))
         print('------------------------------------------------------------------------------------------')
-        print(f"For {str(rule['For'])}/{str(rule['Of'])} Datapoint on {rule['Metric']} with Threshold {rule['Threshold']} Compare with {rule['Comparison']}"
+        print(f"For {str(rule['For'])}/{str(rule['Of'])} Datapoint on {rule['Metric']} with Threshold {rule['Threshold']} Compare with {rule['Comparison']}")
 
     for r in rs:
         d = r.strip('\n').split(',')
         try:
             float(d[1])
-        except Exception as e;
+        except Exception as e:
             d[1] = 0
         
-        res ['Data'].append({'TS'; float (d[0]), 'Value': float(d[1])}) 
-        if self.compare(d[1], rule['Threshold'], rule['Comparison']); 
+        res['Data'].append({'TS': float(d[0]), 'Value': float(d[1])}) 
+        if self.compare(d[1], rule['Threshold'], rule['Comparison']): 
             if debug:
                 print(('\t\tThreshold: '+str(d[1])))
             counter = counter + 1
@@ -210,7 +210,7 @@ def processRule(self, rule, debug=False):
         
         statMessage = str(counter)+'/'+str(rule['Of'])+' status versus '+str(rule['For'])+'/'+str(rule['Of'])+' threshold '+rule['Threshold']
 
-        if counter = rule['For']:
+        if counter == rule['For']:
             res['Alarm'] = True
             alarm = True
             statMessage = '\t\tThreshold Crossed !!! '+statMessage
@@ -238,21 +238,21 @@ def processRule(self, rule, debug=False):
             'UNKNOWN'
         ]
 
-    def getTail(self, metric, lines = 1): 
+    def getTail(self, metric, lines = 1):
         file = self.getFileName(metric) 
         res = []
-    try:
-        with open(file, "r") as f:
-            res = f.readlines()[-lines:]
-            return res[-lines:] if len(res)<=lines else res
-    except IOError:
-        print('getTail Error! ')
-        print('\tMetric:', metric) 
-        print('\tFile:', file)
-    except Exception as e:
-        print(('getTail unexpected error!',str(e)))
+        try:
+            with open(file, "r") as f:
+                res = f.readlines()[-lines:]
+                return res[-lines:] if len(res) <= lines else res
+        except IOError:
+            print('getTail Error! ')
+            print('\tMetric:', metric) 
+            print('\tFile:', file)
+        except Exception as e:
+            print(('getTail unexpected error!',str(e)))
 
-    return res
+        return res
 
     def getFileName(self, metric):
         return self.metricsPath+self.prefix+metric+self.suffix+self.ext
@@ -292,15 +292,15 @@ def processRule(self, rule, debug=False):
         return True
 
 if __name__ == "__main__":
-    path = os.path.dirname(os, path, abspath (_file__))
+    PATH = os.path.dirname(os.path.abspath(__file__))
     metricsPath = path+'/logs/'
     rulesFile = path+'/config/alarm-rules.json'
 
     ts = time.time()
-    today= datetime.datetime.fromtimestamp (float(ts)), strftime('%Y-%m-%d') 
-    utcDate = datetime.datetime. utcfromtimestamp (ts)
+    today= datetime.datetime.fromtimestamp(float(ts)).strftime('%Y-%m-%d')
+    utcDate = datetime.datetime. utcfromtimestamp(ts)
 
-    cm = CollectMetrics(metricsPath-metricsPath, rules File-rulesFile, suffix=today) 
+    cm = CollectMetrics(metricsPath-metricsPath, rulesFile=rulesFile, suffix=today) 
     rules= cm.getRules()
 
     res = []
@@ -308,7 +308,7 @@ if __name__ == "__main__":
     countRules = str(len(rules))
     print()
     print('RULES('+str(countRules)+') QA -------------------------------------------------------------------')
-           print(json.dumps(rules))
+    print(json.dumps(rules))
 
     res = cm.hasAlarm()
     if (res.get('Alarm', 0)) > 0:

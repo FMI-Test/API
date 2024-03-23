@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
+
 # models.py
 
 from flask_restplus import fields, marshal
